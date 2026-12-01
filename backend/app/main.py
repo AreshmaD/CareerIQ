@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import APP_NAME, APP_VERSION, APP_ENV
-from app.routers import jobs
+from app.routers import jobs, applications
 
 
 app = FastAPI(
@@ -32,6 +32,10 @@ app.include_router(
     prefix="/api/v1"
 )
 
+app.include_router(
+    applications.router,
+    prefix="/api/v1"
+)
 
 @app.get("/")
 def root():

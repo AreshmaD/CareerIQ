@@ -1,0 +1,99 @@
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query
+)
+
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.models import (
+    ApplicationStatus,
+    Priority
+)
+
+from app.schemas.application import (
+    ApplicationResponse,
+    ApplicationEventResponse
+)
+
+from app.repositories import application_repository
+
+
+router = APIRouter(
+    prefix="/applications",
+    tags=["Applications"]
+)
+
+
+@router.get(
+    "/",
+    response_model=list[ApplicationResponse]
+)
+def list_applications(
+    status: ApplicationStatus | None = None,
+    priority: Priority | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+
+    return application_repository.get_applications(
+        db=db,
+        status=status,
+        priority=priority,
+        skip=skip,
+        limit=limit
+    )
+
+
+@router.get(
+    "/{application_id}",
+    response_model=ApplicationResponse
+)
+def get_application(
+    application_id: int,
+    db: Session = Depends(get_db)
+):
+
+    application = (
+        application_repository.get_application_by_id(
+            db, application_id
+        )
+    )
+
+    if application is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found"
+        )
+
+    return application
+
+
+@router.get(
+    "/{application_id}/events",
+    response_model=list[ApplicationEventResponse]
+)
+def get_application_history(
+    application_id: int,
+    db: Session = Depends(get_db)
+):
+
+    application = (
+        application_repository.get_application_by_id(
+            db, application_id
+        )
+    )
+
+    if application is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found"
+        )
+
+    return application_repository.get_application_events(
+        db, application_id
+    )
