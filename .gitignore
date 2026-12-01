@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Secrets and credentials
+.env
+credentials.json
+token.json
+
+# Private personal data
+backend/data/private/
+uploads/
+resumes/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Frontend
+node_modules/
+dist/
+
+# macOS
+.DS_Store
