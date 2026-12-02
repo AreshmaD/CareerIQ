@@ -1,6 +1,11 @@
 
-
+import io
 import pytest
+
+from pathlib import Path
+from urllib.parse import quote
+from zipfile import ZipFile
+
 
 from fastapi.testclient import TestClient
 
@@ -12,7 +17,7 @@ from app.database import get_db
 from app.models import ResumeDocument
 
 from app.services.resume_files import MAX_FILE_SIZE
-
+from app.services import resume_storage
 
 @pytest.fixture
 def resume_client(tmp_path):
@@ -470,3 +475,325 @@ def test_delete_resume_with_missing_file(
             ResumeDocument,
             uploaded["id"],
         ) is None
+
+def make_test_docx():
+    buffer = io.BytesIO()
+
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            "<Types/>",
+        )
+
+        archive.writestr(
+            "word/document.xml",
+            "<document>Sample resume</document>",
+        )
+
+    return buffer.getvalue()
+
+
+def test_docx_upload_and_download(resume_client):
+    client, _, _ = resume_client
+
+    content = make_test_docx()
+
+    content_type = (
+        "application/vnd.openxmlformats-officedocument"
+        ".wordprocessingml.document"
+    )
+
+    uploaded = client.post(
+        "/api/v1/resumes/",
+        files={
+            "file": (
+                "sample_resume.docx",
+                content,
+                content_type,
+            ),
+        },
+    )
+
+    assert uploaded.status_code == 201
+
+    data = uploaded.json()
+
+    assert data["extension"] == ".docx"
+    assert data["content_type"] == content_type
+    assert data["size_bytes"] == len(content)
+
+    downloaded = client.get(
+        f"/api/v1/resumes/{data['id']}/download"
+    )
+
+    assert downloaded.status_code == 200
+    assert downloaded.content == content
+    assert downloaded.headers["content-type"] == content_type
+
+def test_unicode_resume_filename(resume_client):
+    client, _, _ = resume_client
+
+    filename = "Résumé – Data Analyst.pdf"
+
+    uploaded = upload_pdf(
+        client,
+        filename=filename,
+    )
+
+    assert uploaded.status_code == 201
+
+    data = uploaded.json()
+
+    assert data["original_filename"] == filename
+
+    downloaded = client.get(
+        f"/api/v1/resumes/{data['id']}/download"
+    )
+
+    assert downloaded.status_code == 200
+
+    disposition = downloaded.headers[
+        "content-disposition"
+    ]
+
+    encoded_filename = quote(
+        filename,
+        safe="",
+    )
+
+    assert (
+        f"filename*=UTF-8''{encoded_filename}"
+        in disposition
+    )
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"skip": -1},
+        {"limit": 0},
+        {"limit": 101},
+        {"skip": "invalid"},
+    ],
+)
+def test_invalid_resume_pagination(
+    resume_client,
+    params,
+):
+    client, _, _ = resume_client
+
+    response = client.get(
+        "/api/v1/resumes/",
+        params=params,
+    )
+
+    assert response.status_code == 422
+
+@pytest.mark.parametrize(
+    "resume_id",
+    [
+        "0",
+        "-1",
+        "invalid",
+    ],
+)
+def test_invalid_resume_id(
+    resume_client,
+    resume_id,
+):
+    client, _, _ = resume_client
+
+    response = client.get(
+        f"/api/v1/resumes/{resume_id}"
+    )
+
+    assert response.status_code == 422
+
+def test_resume_symlink_is_rejected(resume_client):
+    client, engine, tmp_path = resume_client
+
+    uploaded = upload_pdf(client)
+
+    assert uploaded.status_code == 201
+
+    resume_id = uploaded.json()["id"]
+
+    with Session(engine) as db:
+        document = db.get(
+            ResumeDocument,
+            resume_id,
+        )
+
+        path = (
+            tmp_path
+            / "resumes"
+            / document.storage_key
+        )
+
+    target = tmp_path / "protected_file.txt"
+
+    target.write_bytes(
+        b"Protected document content"
+    )
+
+    path.unlink()
+    path.symlink_to(target)
+
+    download = client.get(
+        f"/api/v1/resumes/{resume_id}/download"
+    )
+
+    assert download.status_code == 500
+
+    deletion = client.delete(
+        f"/api/v1/resumes/{resume_id}"
+    )
+
+    assert deletion.status_code == 500
+
+    assert path.is_symlink()
+
+    assert target.read_bytes() == (
+        b"Protected document content"
+    )
+
+    with Session(engine) as db:
+        assert db.get(
+            ResumeDocument,
+            resume_id,
+        ) is not None
+
+def test_upload_storage_failure(
+    resume_client,
+    monkeypatch,
+):
+    client, engine, tmp_path = resume_client
+
+    def failing_write(*args, **kwargs):
+        raise OSError(
+            "Simulated disk write failure"
+        )
+
+    monkeypatch.setattr(
+        resume_storage,
+        "_write_file",
+        failing_write,
+    )
+
+    response = upload_pdf(client)
+
+    assert response.status_code == 500
+
+    assert response.json()["detail"] == (
+        "Unable to store resume."
+    )
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeDocument
+            )
+        )
+
+        assert count == 0
+
+    storage_dir = tmp_path / "resumes"
+
+    assert list(storage_dir.iterdir()) == []
+
+def test_delete_cleanup_failure(
+    resume_client,
+    monkeypatch,
+):
+    client, engine, tmp_path = resume_client
+
+    uploaded = upload_pdf(client)
+
+    assert uploaded.status_code == 201
+
+    resume_id = uploaded.json()["id"]
+
+    original_unlink = Path.unlink
+
+    def failing_unlink(self, *args, **kwargs):
+        if self.name.startswith(".deleting-"):
+            raise OSError(
+                "Simulated cleanup failure"
+            )
+
+        return original_unlink(
+            self,
+            *args,
+            **kwargs,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            Path,
+            "unlink",
+            failing_unlink,
+        )
+
+        response = client.delete(
+            f"/api/v1/resumes/{resume_id}"
+        )
+
+    assert response.status_code == 500
+
+    assert "metadata was deleted" in (
+        response.json()["detail"]
+    )
+
+    with Session(engine) as db:
+        assert db.get(
+            ResumeDocument,
+            resume_id,
+        ) is None
+
+    assert client.get(
+        f"/api/v1/resumes/{resume_id}"
+    ).status_code == 404
+
+    remaining_files = list(
+        (tmp_path / "resumes").iterdir()
+    )
+
+    assert len(remaining_files) == 1
+
+    temporary_file = remaining_files[0]
+
+    assert temporary_file.name.startswith(
+        ".deleting-"
+    )
+
+    assert temporary_file.read_bytes() == (
+        b"%PDF-1.7\nSample resume"
+    )
+
+    # Clean up the simulated orphaned file.
+    temporary_file.unlink()
+
+def test_resume_delete_cors(resume_client):
+    client, _, _ = resume_client
+
+    response = client.options(
+        "/api/v1/resumes/1",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert (
+        response.headers[
+            "access-control-allow-origin"
+        ]
+        == "http://localhost:5173"
+    )
+
+    allowed_methods = response.headers[
+        "access-control-allow-methods"
+    ]
+
+    assert "DELETE" in allowed_methods

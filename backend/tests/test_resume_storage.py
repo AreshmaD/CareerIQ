@@ -427,3 +427,71 @@ def test_failed_deletion_restores_file(
 
     assert count_documents(resume_db) == 1
     assert len(list(storage_dir.iterdir())) == 1
+
+def test_resume_storage_environment_isolation(
+    tmp_path,
+):
+    validated = make_resume()
+
+    environments = {
+        "demo": "careeriq_demo.db",
+        "private": "careeriq.db",
+    }
+
+    stored_paths = {}
+
+    for environment, database_name in environments.items():
+        database_path = (
+            tmp_path
+            / environment
+            / database_name
+        )
+
+        database_path.parent.mkdir()
+
+        engine = create_engine(
+            f"sqlite:///{database_path}"
+        )
+
+        try:
+            ResumeDocument.__table__.create(
+                engine
+            )
+
+            storage_dir = get_resume_storage_dir(
+                database_path
+            )
+
+            with Session(engine) as db:
+                document = store_resume(
+                    db,
+                    validated,
+                    storage_dir,
+                )
+
+                stored_paths[environment] = (
+                    storage_dir
+                    / document.storage_key
+                )
+
+                assert count_documents(db) == 1
+
+                assert document.sha256 == (
+                    validated.sha256
+                )
+
+                assert read_resume_file(
+                    document,
+                    storage_dir,
+                ) == validated.content
+
+        finally:
+            engine.dispose()
+
+    assert (
+        stored_paths["demo"].parent
+        != stored_paths["private"].parent
+    )
+
+    assert stored_paths["demo"].exists()
+    assert stored_paths["private"].exists()
