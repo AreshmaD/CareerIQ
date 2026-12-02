@@ -8,7 +8,8 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.job import JobResponse
+from app.schemas.job import JobResponse, JobCreate
+from app.services import catalog_service
 from app.repositories import job_repository
 
 
@@ -57,3 +58,32 @@ def get_job(
         )
 
     return job
+
+@router.post(
+    "/",
+    response_model=JobResponse,
+    status_code=201
+)
+def create_job(
+    payload: JobCreate,
+    db: Session = Depends(get_db)
+):
+
+    try:
+        return catalog_service.create_job(
+            db, payload
+        )
+
+    except catalog_service.RecordNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+    except catalog_service.DuplicateRecordError as exc:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc)
+        ) from exc

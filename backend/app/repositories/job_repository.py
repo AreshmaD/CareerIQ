@@ -71,3 +71,21 @@ def get_job_by_id(
     )
 
     return db.scalar(stmt)
+
+def get_job_by_url(db: Session, job_url: str):
+
+    stmt = select(Job).where(
+        Job.job_url == job_url
+    )
+
+    return db.scalar(stmt)
+
+
+def create_job(db: Session, data: dict):
+
+    job = Job(**data)
+
+    db.add(job)
+    db.flush()
+
+    return job

@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import APP_NAME, APP_VERSION, APP_ENV
-from app.routers import jobs, applications
+from app.routers import jobs, applications, companies
 
 
 app = FastAPI(
@@ -22,7 +22,7 @@ app.add_middleware(
         "http://127.0.0.1:5173"
     ],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET","POST"],
     allow_headers=["*"]
 )
 
@@ -34,6 +34,11 @@ app.include_router(
 
 app.include_router(
     applications.router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    companies.router,
     prefix="/api/v1"
 )
 
