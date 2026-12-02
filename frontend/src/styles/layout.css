@@ -516,3 +516,120 @@
     padding: 18px;
   }
 }
+
+/* Secondary buttons */
+
+.button-secondary {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.button-secondary:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Loading indicators */
+
+.metric-skeleton {
+  width: 80px;
+  height: 38px;
+  margin-top: 14px;
+  border-radius: 6px;
+
+  background: linear-gradient(
+    90deg,
+    #e2e8f0 25%,
+    #f1f5f9 50%,
+    #e2e8f0 75%
+  );
+
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Error states */
+
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  padding: 16px;
+
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  color: #991b1b;
+}
+
+.error-banner > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.error-banner > div {
+  flex: 1;
+}
+
+.error-banner strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.error-banner p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* Data freshness */
+
+.data-updated {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Responsive controls */
+
+.page-header-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .error-banner {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metric-skeleton,
+  .spin {
+    animation: none;
+  }
+}
