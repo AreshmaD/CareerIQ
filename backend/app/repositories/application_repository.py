@@ -81,3 +81,40 @@ def get_application_events(
     )
 
     return db.scalars(stmt).all()
+
+def get_application_by_job_id(
+    db: Session,
+    job_id: int
+):
+
+    stmt = select(Application).where(
+        Application.job_id == job_id
+    )
+
+    return db.scalar(stmt)
+
+
+def create_application(
+    db: Session,
+    data: dict
+):
+
+    application = Application(**data)
+
+    db.add(application)
+    db.flush()
+
+    return application
+
+
+def create_application_event(
+    db: Session,
+    data: dict
+):
+
+    event = ApplicationEvent(**data)
+
+    db.add(event)
+    db.flush()
+
+    return event

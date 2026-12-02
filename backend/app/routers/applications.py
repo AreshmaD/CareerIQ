@@ -16,11 +16,17 @@ from app.models import (
 
 from app.schemas.application import (
     ApplicationResponse,
-    ApplicationEventResponse
+    ApplicationEventResponse,
+    ApplicationCreate
 )
 
 from app.repositories import application_repository
+from app.services import application_service
 
+from app.services.catalog_service import (
+    DuplicateRecordError,
+    RecordNotFoundError
+)
 
 router = APIRouter(
     prefix="/applications",
@@ -97,3 +103,44 @@ def get_application_history(
     return application_repository.get_application_events(
         db, application_id
     )
+
+@router.post(
+    "/",
+    response_model=ApplicationResponse,
+    status_code=201,
+    responses={
+        404: {"description": "Job not found"},
+        409: {"description": "Application already exists"},
+        422: {"description": "Invalid application data"}
+    }
+)
+def create_application(
+    payload: ApplicationCreate,
+    db: Session = Depends(get_db)
+):
+
+    try:
+        return application_service.create_application(
+            db, payload
+        )
+
+    except RecordNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+    except DuplicateRecordError as exc:
+
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc)
+        ) from exc
+
+    except application_service.InvalidApplicationError as exc:
+
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc)
+        ) from exc
