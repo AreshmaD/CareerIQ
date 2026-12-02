@@ -44,6 +44,17 @@ from app.services.resume_storage import (
     delete_resume,
 )
 
+from app.resume_schemas import ResumeExtractionRead
+
+from app.services.document_extraction import (
+    DocumentExtractionError,
+)
+
+from app.services.resume_extraction import (
+    extract_and_save_resume,
+    get_resume_extraction,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -338,3 +349,138 @@ def remove_resume(
     return Response(
         status_code=status.HTTP_204_NO_CONTENT,
     )
+
+def extraction_http_error(
+    status_code: int,
+    code: str,
+    message: str,
+) -> HTTPException:
+
+    return HTTPException(
+        status_code=status_code,
+        detail={
+            "code": code,
+            "message": message,
+        },
+        headers={
+            "Cache-Control": "no-store",
+        },
+    )
+
+@router.post(
+    "/{resume_id}/extract",
+    response_model=ResumeExtractionRead,
+)
+def extract_resume(
+    response: Response,
+    resume_id: int = ApiPath(
+        ...,
+        ge=1,
+        le=2**63 - 1,
+    ),
+    force: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    try:
+        storage_dir = resolve_storage_dir(db)
+
+        result = extract_and_save_resume(
+            db=db,
+            resume_id=resume_id,
+            storage_dir=storage_dir,
+            force=force,
+        )
+
+    except ResumeNotFoundError as exc:
+        raise extraction_http_error(
+            404,
+            "resume_not_found",
+            "Resume not found.",
+        ) from exc
+
+    except DocumentExtractionError as exc:
+        raise extraction_http_error(
+            422,
+            exc.code,
+            str(exc),
+        ) from exc
+
+    except (
+        ResumeStorageError,
+        SQLAlchemyError,
+        OSError,
+    ) as exc:
+
+        logger.error(
+            "Resume extraction failed: %s",
+            type(exc).__name__,
+        )
+
+        raise extraction_http_error(
+            500,
+            "extraction_failed",
+            "Unable to process the stored resume.",
+        ) from exc
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return ResumeExtractionRead.model_validate(
+        result
+    )
+
+@router.get(
+    "/{resume_id}/extraction",
+    response_model=ResumeExtractionRead,
+)
+def retrieve_resume_extraction(
+    response: Response,
+    resume_id: int = ApiPath(
+        ...,
+        ge=1,
+        le=2**63 - 1,
+    ),
+    db: Session = Depends(get_db),
+):
+    try:
+        document = db.get(
+            ResumeDocument,
+            resume_id,
+        )
+
+        if document is None:
+            raise extraction_http_error(
+                404,
+                "resume_not_found",
+                "Resume not found.",
+            )
+
+        result = get_resume_extraction(
+            db,
+            resume_id,
+        )
+
+        if result is None:
+            raise extraction_http_error(
+                404,
+                "extraction_not_found",
+                "Resume has not been extracted yet.",
+            )
+
+    except SQLAlchemyError as exc:
+        logger.error(
+            "Extraction retrieval failed: %s",
+            type(exc).__name__,
+        )
+
+        raise extraction_http_error(
+            500,
+            "extraction_retrieval_failed",
+            "Unable to retrieve resume extraction.",
+        ) from exc
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return ResumeExtractionRead.model_validate(
+        result
+    )
+

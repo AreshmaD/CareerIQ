@@ -107,3 +107,55 @@ class ResumeRead(BaseModel):
             )
 
         return value.astimezone(timezone.utc)
+
+class ResumeExtractionRead(BaseModel):
+    """Public response for a saved resume extraction."""
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+    id: int
+    resume_id: int
+
+    pipeline_version: str
+
+    source_format: Literal["pdf", "docx"]
+    extraction_method: str
+
+    normalized_text: str
+
+    page_count: int | None
+    pages_with_text: int | None
+
+    raw_character_count: int
+    character_count: int
+    word_count: int
+
+    alphanumeric_ratio: float = Field(
+        ge=0,
+        le=1,
+    )
+
+    quality_status: Literal[
+        "ok",
+        "review_required",
+    ]
+
+    quality_warnings: list[str]
+
+    extracted_at: datetime
+
+    @field_validator("extracted_at")
+    @classmethod
+    def normalize_timestamp(
+        cls,
+        value: datetime,
+    ) -> datetime:
+
+        if value.tzinfo is None:
+            return value.replace(
+                tzinfo=timezone.utc
+            )
+
+        return value.astimezone(timezone.utc)

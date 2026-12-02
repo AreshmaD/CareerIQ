@@ -19,6 +19,18 @@ from app.models import ResumeDocument
 from app.services.resume_files import MAX_FILE_SIZE
 from app.services import resume_storage
 
+from docx import Document
+
+from sqlalchemy import event
+
+from app.models import ResumeExtraction
+
+from app.services import resume_extraction
+
+from app.services.document_extraction import (
+    DocumentExtractionError,
+)
+
 @pytest.fixture
 def resume_client(tmp_path):
     database_path = tmp_path / "test_resumes.db"
@@ -30,7 +42,17 @@ def resume_client(tmp_path):
         },
     )
 
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(
+        connection,
+        connection_record,
+    ):
+        connection.execute(
+            "PRAGMA foreign_keys=ON"
+        )
+
     ResumeDocument.__table__.create(engine)
+    ResumeExtraction.__table__.create(engine)
 
     def override_get_db():
         with Session(engine) as session:
@@ -59,7 +81,6 @@ def resume_client(tmp_path):
         )
 
         engine.dispose()
-
 
 def upload_pdf(client, filename="resume.pdf"):
     return client.post(
@@ -797,3 +818,409 @@ def test_resume_delete_cors(resume_client):
     ]
 
     assert "DELETE" in allowed_methods
+
+def upload_extractable_resume(client):
+    document = Document()
+
+    document.add_heading(
+        "Jordan Example",
+        level=1,
+    )
+
+    document.add_paragraph(
+        "Associate Data Analyst"
+    )
+
+    document.add_paragraph(
+        "Technical Skills: Python   SQL"
+    )
+
+    document.add_paragraph(
+        "Experienced in developing dashboards, "
+        "analyzing customer transactions, "
+        "building machine learning models "
+        "and supporting business decisions "
+        "through data-driven insights."
+    )
+
+    buffer = io.BytesIO()
+
+    document.save(buffer)
+
+    response = client.post(
+        "/api/v1/resumes/",
+        files={
+            "file": (
+                "extractable_resume.docx",
+                buffer.getvalue(),
+                (
+                    "application/vnd.openxmlformats-"
+                    "officedocument.wordprocessingml.document"
+                ),
+            ),
+        },
+    )
+
+    assert response.status_code == 201
+
+    return response.json()["id"]
+
+def test_extract_and_retrieve_resume_api(
+    resume_client,
+):
+    client, _, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["resume_id"] == resume_id
+    assert data["source_format"] == "docx"
+
+    assert "Jordan Example" in (
+        data["normalized_text"]
+    )
+
+    assert "Python SQL" in (
+        data["normalized_text"]
+    )
+
+    assert data["quality_status"] == "ok"
+    assert data["quality_warnings"] == []
+
+    assert data["character_count"] == len(
+        data["normalized_text"]
+    )
+
+    assert "source_sha256" not in data
+    assert "storage_key" not in data
+    assert "raw_text" not in data
+
+    assert response.headers["cache-control"] == (
+        "no-store"
+    )
+
+    retrieved = client.get(
+        f"/api/v1/resumes/{resume_id}/extraction"
+    )
+
+    assert retrieved.status_code == 200
+    assert retrieved.json() == data
+
+    assert retrieved.headers["cache-control"] == (
+        "no-store"
+    )
+
+def test_extraction_api_reuses_cache(
+    resume_client,
+    monkeypatch,
+):
+    client, _, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    endpoint = (
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    first = client.post(endpoint)
+
+    assert first.status_code == 200
+
+    def unexpected_extraction(*args, **kwargs):
+        pytest.fail(
+            "Cached result should be reused."
+        )
+
+    monkeypatch.setattr(
+        resume_extraction,
+        "prepare_document",
+        unexpected_extraction,
+    )
+
+    second = client.post(endpoint)
+
+    assert second.status_code == 200
+    assert second.json() == first.json()
+
+def test_force_extraction_api(
+    resume_client,
+    monkeypatch,
+):
+    client, engine, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    endpoint = (
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    first = client.post(endpoint)
+
+    assert first.status_code == 200
+
+    original_prepare = (
+        resume_extraction.prepare_document
+    )
+
+    calls = []
+
+    def tracked_prepare(*args, **kwargs):
+        calls.append(True)
+
+        return original_prepare(
+            *args,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        resume_extraction,
+        "prepare_document",
+        tracked_prepare,
+    )
+
+    second = client.post(
+        endpoint,
+        params={"force": True},
+    )
+
+    assert second.status_code == 200
+    assert len(calls) == 1
+
+    assert second.json()["id"] == (
+        first.json()["id"]
+    )
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeExtraction
+            )
+        )
+
+        assert count == 1
+
+def test_extraction_not_found(resume_client):
+    client, _, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    response = client.get(
+        f"/api/v1/resumes/{resume_id}/extraction"
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"]["code"] == (
+        "extraction_not_found"
+    )
+
+@pytest.mark.parametrize(
+    "method, suffix",
+    [
+        ("POST", "extract"),
+        ("GET", "extraction"),
+    ],
+)
+def test_extraction_missing_resume(
+    resume_client,
+    method,
+    suffix,
+):
+    client, _, _ = resume_client
+
+    response = client.request(
+        method,
+        f"/api/v1/resumes/999999/{suffix}",
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"]["code"] == (
+        "resume_not_found"
+    )
+
+def test_invalid_force_parameter(
+    resume_client,
+):
+    client, _, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/extract",
+        params={"force": "invalid"},
+    )
+
+    assert response.status_code == 422
+
+def test_invalid_document_extraction_api(
+    resume_client,
+):
+    client, engine, _ = resume_client
+
+    uploaded = upload_pdf(client)
+
+    assert uploaded.status_code == 201
+
+    resume_id = uploaded.json()["id"]
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    assert response.status_code == 422
+
+    assert response.json()["detail"]["code"] == (
+        "pdf_extraction_failed"
+    )
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeExtraction
+            )
+        )
+
+        assert count == 0
+
+def test_failed_extraction_refresh_api(
+    resume_client,
+    monkeypatch,
+):
+    client, _, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    endpoint = (
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    first = client.post(endpoint)
+
+    assert first.status_code == 200
+
+    def failing_prepare(*args, **kwargs):
+        raise DocumentExtractionError(
+            "simulated_failure",
+            "Simulated extraction failure.",
+        )
+
+    monkeypatch.setattr(
+        resume_extraction,
+        "prepare_document",
+        failing_prepare,
+    )
+
+    failed = client.post(
+        endpoint,
+        params={"force": True},
+    )
+
+    assert failed.status_code == 422
+
+    retrieved = client.get(
+        f"/api/v1/resumes/{resume_id}/extraction"
+    )
+
+    assert retrieved.status_code == 200
+
+    assert retrieved.json() == first.json()
+
+def test_resume_deletion_removes_extraction_api(
+    resume_client,
+):
+    client, engine, _ = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    extracted = client.post(
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    assert extracted.status_code == 200
+
+    deleted = client.delete(
+        f"/api/v1/resumes/{resume_id}"
+    )
+
+    assert deleted.status_code == 204
+
+    response = client.get(
+        f"/api/v1/resumes/{resume_id}/extraction"
+    )
+
+    assert response.status_code == 404
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeExtraction
+            )
+        )
+
+        assert count == 0
+
+def test_corrupted_file_extraction_api(
+    resume_client,
+):
+    client, engine, tmp_path = resume_client
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    with Session(engine) as db:
+        document = db.get(
+            ResumeDocument,
+            resume_id,
+        )
+
+        path = (
+            tmp_path
+            / "resumes"
+            / document.storage_key
+        )
+
+    path.write_bytes(
+        b"Corrupted document content"
+    )
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    assert response.status_code == 500
+
+    assert response.json()["detail"]["code"] == (
+        "extraction_failed"
+    )
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeExtraction
+            )
+        )
+
+        assert count == 0
