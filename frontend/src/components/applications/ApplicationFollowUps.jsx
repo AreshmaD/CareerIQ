@@ -5,6 +5,8 @@ import {
 
 import QueryState from "../common/QueryState";
 
+import { Link } from "react-router-dom";
+
 import {
   useApplicationFollowUps,
 } from "../../hooks/useFollowUps";
@@ -32,11 +34,20 @@ export default function ApplicationFollowUps({
           <p>Tasks associated with this application.</p>
         </div>
 
-        {query.data && (
-          <span className="data-updated">
-            {pendingCount} pending
-          </span>
-        )}
+        <div className="followup-header-actions">
+            {query.data && (
+                <span className="data-updated">
+                {pendingCount} pending
+                </span>
+            )}
+
+            <Link
+                to={`/follow-ups?applicationId=${applicationId}`}
+                className="button button-secondary"
+            >
+                Add reminder
+            </Link>
+            </div>
       </div>
 
       <QueryState query={query}>

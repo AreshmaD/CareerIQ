@@ -12,6 +12,7 @@ import Jobs from "./pages/Jobs";
 import JobDetails from "./pages/JobDetails";
 import Applications from "./pages/Applications";
 import ApplicationDetails from "./pages/ApplicationDetails";
+import FollowUps from "./pages/FollowUps";
 import PlaceholderPage from "./pages/PlaceholderPage";
 
 import { navigation } from "./constants/navigation";
@@ -40,12 +41,20 @@ function App() {
             element={<ApplicationDetails />}
           />
 
+          <Route
+            path="/follow-ups"
+            element={<FollowUps />}
+          />
+
           {navigation
             .filter(
               (item) =>
-                !["/", "/jobs", "/applications"].includes(
-                  item.path
-                )
+                ![
+                  "/",
+                  "/jobs",
+                  "/applications",
+                  "/follow-ups",
+                ].includes(item.path)
             )
             .map((item) => (
               <Route
@@ -66,6 +75,7 @@ function App() {
             element={
               <section className="panel empty-state">
                 <h2>Page not found</h2>
+
                 <p>The requested page does not exist.</p>
 
                 <Link to="/" className="text-link">
