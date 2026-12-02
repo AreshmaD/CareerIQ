@@ -1,12 +1,15 @@
 import { Link } from "react-router-dom";
 
 import {
+  useQueryClient,
+  useIsFetching,
+} from "@tanstack/react-query";
+
+import {
   BriefcaseBusiness,
   ClipboardList,
   Users,
   Award,
-  ChartNoAxesCombined,
-  CalendarClock,
   ArrowRight,
   RefreshCw,
   AlertCircle,
@@ -14,8 +17,28 @@ import {
 
 import PageHeader from "../components/common/PageHeader";
 
+import ApplicationTrends
+  from "../components/charts/ApplicationTrends";
+
+import ApplicationPipeline
+  from "../components/dashboard/ApplicationPipeline";
+
+import HiringConversions
+  from "../components/dashboard/HiringConversions";
+
+import TodayActions
+  from "../components/dashboard/TodayActions";
+
 import { useOverview } from "../hooks/useAnalytics";
+
 import { getApiErrorMessage } from "../utils/apiError";
+
+import {
+  formatNumber,
+  formatPercentage,
+} from "../utils/formatters";
+
+import "../styles/dashboard.css";
 
 const metrics = [
   {
@@ -45,28 +68,27 @@ const metrics = [
   },
 ];
 
-function formatMetric(value, percentage = false) {
-  if (value === null || value === undefined) {
-    return "—";
-  }
-
-  if (percentage) {
-    return `${Number(value).toFixed(1)}%`;
-  }
-
-  return new Intl.NumberFormat("en-US").format(value);
-}
-
 export default function Overview() {
+  const queryClient = useQueryClient();
+
+  const isFetching = useIsFetching({
+    queryKey: ["analytics"],
+  }) > 0;
+
   const {
     data,
     isPending,
     isError,
     error,
-    isFetching,
-    refetch,
     dataUpdatedAt,
+    refetch,
   } = useOverview();
+
+  function refreshDashboard() {
+    return queryClient.invalidateQueries({
+      queryKey: ["analytics"],
+    });
+  }
 
   return (
     <div className="page">
@@ -78,7 +100,7 @@ export default function Overview() {
           type="button"
           className="button button-secondary"
           disabled={isFetching}
-          onClick={() => refetch()}
+          onClick={refreshDashboard}
         >
           <RefreshCw
             size={16}
@@ -104,29 +126,32 @@ export default function Overview() {
           <div>
             <strong>
               {data
-                ? "Unable to refresh dashboard"
-                : "Unable to load dashboard"}
+                ? "Unable to refresh overview"
+                : "Unable to load overview"}
             </strong>
 
             <p>{getApiErrorMessage(error)}</p>
 
             {data && (
-              <p>Displaying the last successfully loaded data.</p>
+              <p>Showing previously loaded data.</p>
             )}
           </div>
 
           <button
             type="button"
             className="button button-secondary"
-            disabled={isFetching}
             onClick={() => refetch()}
+            disabled={isFetching}
           >
             Try again
           </button>
         </div>
       )}
 
-      <div className="metric-grid" aria-busy={isPending}>
+      <div
+        className="metric-grid"
+        aria-busy={isPending}
+      >
         {metrics.map(
           ({
             label,
@@ -148,16 +173,12 @@ export default function Overview() {
               </div>
 
               {isPending ? (
-                <div
-                  className="metric-skeleton"
-                  aria-label="Loading metric"
-                />
+                <div className="metric-skeleton" />
               ) : (
                 <div className="metric-value">
-                  {formatMetric(
-                    data?.[key],
-                    percentage
-                  )}
+                  {percentage
+                    ? formatPercentage(data?.[key])
+                    : formatNumber(data?.[key])}
                 </div>
               )}
 
@@ -171,59 +192,21 @@ export default function Overview() {
 
       {dataUpdatedAt > 0 && (
         <p className="data-updated" role="status">
-          Last updated:{" "}
+          Overview last updated:{" "}
           {new Date(dataUpdatedAt).toLocaleString()}
+
           {isFetching && " · Refreshing..."}
         </p>
       )}
 
-      <div className="dashboard-grid">
-        <section className="panel">
-          <div className="panel-header">
-            <div>
-              <h2>Application activity</h2>
-              <p>Monitor your application trends.</p>
-            </div>
-          </div>
+      <div className="dashboard-top-grid">
+        <ApplicationTrends />
+        <TodayActions />
+      </div>
 
-          <div className="empty-state">
-            <ChartNoAxesCombined size={32} />
-
-            <h3>Application trends</h3>
-
-            <p>
-              Interactive weekly and monthly charts
-              will be available in the next phase.
-            </p>
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="panel-header">
-            <div>
-              <h2>Today's actions</h2>
-              <p>Important tasks and reminders.</p>
-            </div>
-
-            <Link
-              to="/follow-ups"
-              className="text-link"
-            >
-              View all
-            </Link>
-          </div>
-
-          <div className="empty-state">
-            <CalendarClock size={32} />
-
-            <h3>Follow-up reminders</h3>
-
-            <p>
-              Your upcoming and overdue tasks
-              will appear here in the next phase.
-            </p>
-          </div>
-        </section>
+      <div className="dashboard-bottom-grid">
+        <ApplicationPipeline />
+        <HiringConversions />
       </div>
     </div>
   );
