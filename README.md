@@ -1,10 +1,18 @@
 # CareerIQ — AI-Powered Job Search & Application Intelligence
 
-CareerIQ is a local-first career intelligence platform designed to simplify job application tracking, analyze job search performance, and support data-driven career decisions.
+CareerIQ is a local-first career intelligence platform designed
+to help job seekers organize applications, manage follow-ups,
+analyze hiring outcomes, and make data-driven career decisions.
 
-The project combines structured application management, deterministic analytics, and a modular architecture designed for future AI-powered capabilities, including resume matching, skill gap analysis, intelligent job discovery, and workflow automation.
+The project establishes a reliable application management and
+analytics foundation before introducing AI-powered resume
+analysis, semantic job matching, intelligent job discovery,
+and agentic workflow automation.
 
-**Project Status:** Active development — Backend MVP
+## Project Status
+
+Core MVP implemented.
+AI intelligence features are under development.
 
 ---
 
@@ -21,6 +29,20 @@ CareerIQ aims to solve this problem by providing a centralized platform that hel
 - Make more informed career decisions based on recorded outcomes.
 
 ## Implemented Features
+## Core Features
+
+- Interactive career analytics dashboard
+- Job and company management
+- Searchable and filterable job catalog
+- Application lifecycle management
+- Drag-and-drop Kanban application tracker
+- Application status history
+- Resume version and application notes tracking
+- Follow-up reminder management
+- Application conversion and outcome analytics
+- Company, job category, and resume version comparisons
+- Responsive interface and keyboard accessibility improvements
+- Automated unit, component, and API integration testing
 
 ### Job and Company Management
 
@@ -58,16 +80,33 @@ CareerIQ aims to solve this problem by providing a centralized platform that hel
 
 ## Technology Stack
 
-| Technology | Purpose |
-|---|---|
-| Python | Backend development |
-| FastAPI | REST API framework |
-| SQLAlchemy | ORM and database queries |
-| SQLite | Local relational database |
-| Pydantic | Data validation and API schemas |
-| Pytest | Automated testing |
-| Git and GitHub | Version control |
-| Swagger / OpenAPI | Interactive API documentation |
+### Frontend
+- React
+- Vite
+- React Router
+- TanStack Query
+- Axios
+- Recharts
+- dnd-kit
+- Lucide React
+
+### Backend
+- Python
+- FastAPI
+- SQLAlchemy
+- Pydantic
+- SQLite
+
+### Testing
+- pytest
+- Vitest
+- React Testing Library
+- Mock Service Worker (MSW)
+
+### Development
+- Git and GitHub
+- REST API
+- OpenAPI documentation
 
 ### Planned Technologies
 
@@ -82,20 +121,24 @@ CareerIQ aims to solve this problem by providing a centralized platform that hel
 
 CareerIQ follows a layered architecture that separates HTTP handling, business logic, database access, and data validation.
 
-```text
-Client / Future React Frontend
-              |
-          FastAPI
-              |
-         API Routers
-              |
-        Business Services
-              |
-         Repositories
-              |
-         SQLAlchemy
-              |
-            SQLite
+## System Architecture
+
+```mermaid
+flowchart TD
+    A[React Frontend] <--> B[TanStack Query and Axios]
+    B <--> C[FastAPI REST API]
+
+    C <--> D[Job Management]
+    C <--> E[Application Workflows]
+    C <--> F[Follow-up Management]
+    C <--> G[Analytics Engine]
+
+    D <--> H[SQLAlchemy ORM]
+    E <--> H
+    F <--> H
+    G <--> H
+
+    H <--> I[(SQLite Database)]
 ```
 
 Pydantic schemas define and validate API request and response contracts.
@@ -320,6 +363,42 @@ python -m pytest -v
 
 Tests use isolated temporary databases to protect development and personal application records.
 
+## Automated Testing
+
+CareerIQ uses automated testing across backend business logic,
+REST API workflows, frontend utilities, React components,
+and HTTP integration.
+
+| Testing Layer | Passing Tests |
+|---|---:|
+| Backend | 90 |
+| Frontend Unit Tests | 67 |
+| React Component Tests | 21 |
+| MSW Integration Tests | 9 |
+| Total | 187 |
+
+Integration tests use synthetic fixtures and mocked HTTP
+responses to avoid modifying personal application data.
+
+### Run Backend Tests
+
+From the project root:
+
+    cd backend
+    source .venv/bin/activate
+    python -m pytest -q
+
+### Run Frontend Tests
+
+From the project root:
+
+    npm --prefix frontend test
+
+### Frontend Quality Checks
+
+    npm --prefix frontend run lint
+    npm --prefix frontend run build
+
 ## Data Privacy
 
 CareerIQ is designed as a local-first application with separate development and private databases.
@@ -338,19 +417,15 @@ The project currently targets local, single-user operation. Authentication and p
 
 ## Development Roadmap
 
-- [x] Phase 1 — Database foundation and synthetic data
-- [x] Phase 1 — REST APIs and application management
-- [x] Phase 1 — Follow-up reminder management
-- [x] Phase 1 — Dashboard analytics
-- [x] Phase 1 — Final backend integration and verification
-- [ ] Phase 2 — React frontend and interactive dashboard
-- [ ] Phase 3 — Resume and job description intelligence
-- [ ] Phase 4 — Semantic matching and skill gap analysis
-- [ ] Phase 5 — Gmail integration and workflow automation
-- [ ] Phase 6 — Intelligent job discovery
-- [ ] Phase 7 — Advanced career decision analytics
-- [ ] Phase 8 — Conversational AI assistant
-- [ ] Phase 9 — Production readiness
+- [x] Phase 1: Backend Foundation and Analytics
+- [x] Phase 2: Interactive Frontend and Automated Testing
+- [ ] Phase 3: Resume and Job Description Intelligence
+- [ ] Phase 4: Semantic Matching and Explainable Ranking
+- [ ] Phase 5: Gmail Integration and Workflow Automation
+- [ ] Phase 6: Intelligent Job Discovery
+- [ ] Phase 7: Career Decision Intelligence
+- [ ] Phase 8: Agentic AI Assistant
+- [ ] Phase 9: Production Readiness and Deployment
 
 ## Future AI Capabilities
 
