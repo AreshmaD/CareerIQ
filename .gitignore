@@ -22,6 +22,10 @@ htmlcov/
 *.sqlite3-wal
 *.sqlite3-shm
 
+# Private resume documents
+backend/data/private/
+backend/data/demo/
+
 # Private data
 backend/data/private/
 
