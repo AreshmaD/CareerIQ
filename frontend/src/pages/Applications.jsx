@@ -8,13 +8,15 @@ import {
   Award,
   SearchX,
   RefreshCw,
+  LayoutGrid,
+  Kanban,
 } from "lucide-react";
 
 import PageHeader from "../components/common/PageHeader";
 import QueryState from "../components/common/QueryState";
 
-import ApplicationCard
-  from "../components/applications/ApplicationCard";
+import ApplicationCard from "../components/applications/ApplicationCard";
+import KanbanBoard from "../components/applications/KanbanBoard";
 
 import { useApplications } from "../hooks/useApplications";
 
@@ -36,6 +38,7 @@ export default function Applications() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
+  const [view, setView] = useState("list");
 
   const query = useApplications();
 
@@ -47,12 +50,10 @@ export default function Applications() {
   ).length;
 
   const offerCount = applications.filter(
-    (application) =>
-      application.status === "offer"
+    (application) => application.status === "offer"
   ).length;
 
-  const normalizedSearch =
-    search.trim().toLowerCase();
+  const normalizedSearch = search.trim().toLowerCase();
 
   const filteredApplications = applications.filter(
     (application) => {
@@ -127,13 +128,18 @@ export default function Applications() {
           Refresh
         </button>
 
-        <Link to="/jobs" className="button button-primary">
+        <Link
+          to="/jobs"
+          className="button button-primary"
+        >
           <Plus size={17} />
           Record application
         </Link>
       </PageHeader>
 
       <QueryState query={query}>
+        {/* Summary cards */}
+
         <div className="application-summary-grid">
           {summary.map(({ label, value, icon: Icon }) => (
             <article className="metric-card" key={label}>
@@ -151,6 +157,8 @@ export default function Applications() {
             </article>
           ))}
         </div>
+
+        {/* Search and filters */}
 
         <section className="panel">
           <div className="application-filter-grid">
@@ -216,10 +224,41 @@ export default function Applications() {
           </div>
         </section>
 
-        <p className="data-updated">
-          Showing {filteredApplications.length} of{" "}
-          {applications.length} applications
-        </p>
+        {/* View toolbar */}
+
+        <div className="application-view-toolbar">
+          <p className="data-updated">
+            Showing {filteredApplications.length} of{" "}
+            {applications.length} applications
+          </p>
+
+          <div
+            className="view-switcher"
+            aria-label="Application view"
+          >
+            <button
+              type="button"
+              className={view === "list" ? "selected" : ""}
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
+              <LayoutGrid size={16} />
+              List
+            </button>
+
+            <button
+              type="button"
+              className={view === "board" ? "selected" : ""}
+              aria-pressed={view === "board"}
+              onClick={() => setView("board")}
+            >
+              <Kanban size={16} />
+              Kanban
+            </button>
+          </div>
+        </div>
+
+        {/* Application content */}
 
         {filteredApplications.length === 0 ? (
           <section className="panel empty-state">
@@ -232,6 +271,10 @@ export default function Applications() {
               a new application from the Jobs page.
             </p>
           </section>
+        ) : view === "board" ? (
+          <KanbanBoard
+            applications={filteredApplications}
+          />
         ) : (
           <div className="application-grid">
             {filteredApplications.map((application) => (

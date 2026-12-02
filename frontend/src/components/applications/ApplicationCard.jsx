@@ -6,11 +6,15 @@ import {
   Flag,
 } from "lucide-react";
 
-import { useUpdateApplication } from "../../hooks/useApplications";
+import {
+  useUpdateApplication,
+  useApplicationWritePending,
+} from "../../hooks/useApplications";
 
 import {
   STATUS_COLORS,
   PRIORITIES,
+  ACTIVE_STATUSES,
   getAllowedTransitions,
 } from "../../constants/applicationStatuses";
 
@@ -21,10 +25,9 @@ import {
 
 import { getApiErrorMessage } from "../../utils/apiError";
 
-export default function ApplicationCard({
-  application,
-}) {
+export default function ApplicationCard({ application }) {
   const mutation = useUpdateApplication();
+  const writePending = useApplicationWritePending();
 
   const job = application.job;
 
@@ -36,6 +39,26 @@ export default function ApplicationCard({
     STATUS_COLORS[application.status] || "#64748b";
 
   function updateField(field, value) {
+    if (writePending) return;
+
+    if (application[field] === value) return;
+
+    if (field === "status") {
+      if (!nextStatuses.includes(value)) {
+        return;
+      }
+
+      if (!ACTIVE_STATUSES.includes(value)) {
+        const confirmed = window.confirm(
+          `Move this application to ` +
+          `${formatStatus(value)}? ` +
+          `This status cannot be reopened.`
+        );
+
+        if (!confirmed) return;
+      }
+    }
+
     mutation.mutate({
       id: application.id,
 
@@ -104,7 +127,7 @@ export default function ApplicationCard({
           <select
             value={application.status}
             disabled={
-              mutation.isPending ||
+              writePending ||
               nextStatuses.length === 0
             }
             onChange={(event) =>
@@ -128,7 +151,7 @@ export default function ApplicationCard({
 
           <select
             value={application.priority}
-            disabled={mutation.isPending}
+            disabled={writePending}
             onChange={(event) =>
               updateField("priority", event.target.value)
             }
