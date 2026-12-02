@@ -6,10 +6,12 @@ import {
 } from "react-router-dom";
 
 import AppLayout from "./components/layout/AppLayout";
-import Applications from "./pages/Applications";
+
 import Overview from "./pages/Overview";
 import Jobs from "./pages/Jobs";
 import JobDetails from "./pages/JobDetails";
+import Applications from "./pages/Applications";
+import ApplicationDetails from "./pages/ApplicationDetails";
 import PlaceholderPage from "./pages/PlaceholderPage";
 
 import { navigation } from "./constants/navigation";
@@ -31,6 +33,11 @@ function App() {
           <Route
             path="/applications"
             element={<Applications />}
+          />
+
+          <Route
+            path="/applications/:applicationId"
+            element={<ApplicationDetails />}
           />
 
           {navigation
@@ -60,6 +67,7 @@ function App() {
               <section className="panel empty-state">
                 <h2>Page not found</h2>
                 <p>The requested page does not exist.</p>
+
                 <Link to="/" className="text-link">
                   Return to overview
                 </Link>

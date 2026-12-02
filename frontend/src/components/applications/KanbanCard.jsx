@@ -135,6 +135,13 @@ export default function KanbanCard({
             </select>
           </label>
         )}
+        
+        <Link
+            to={`/applications/${application.id}`}
+            className="text-link"
+        >
+            View application
+        </Link>
 
         {application.job?.id && (
           <Link

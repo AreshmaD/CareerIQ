@@ -76,8 +76,17 @@ export default function ApplicationCard({ application }) {
         </div>
 
         <div className="application-title">
-          <h2>{job?.title || "Unknown job"}</h2>
-
+          <h2>
+            <Link to={`/applications/${application.id}`}>
+                {job?.title || "Unknown job"}
+            </Link>
+            </h2>
+            <Link
+                to={`/applications/${application.id}`}
+                className="text-link"
+            >
+                View application details
+            </Link>
           <p>
             {job?.company?.name || "Unknown company"}
           </p>

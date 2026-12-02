@@ -76,7 +76,7 @@ export default function RecordApplication({ job }) {
           </div>
 
           <Link
-            to="/applications"
+            to={`/applications/${existingApplication.id}`}
             className="button button-secondary"
           >
             View applications
