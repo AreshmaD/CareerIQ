@@ -18,6 +18,12 @@ from app.services.document_extraction import (
     extract_pdf_text,
 )
 
+from docx import Document
+
+from app.services.document_extraction import (
+    extract_docx_text,
+    extract_document_text,
+)
 
 def make_pdf(
     page_texts,
@@ -248,4 +254,324 @@ def test_pdf_page_stream_limit(
 
     assert error.value.code == (
         "page_stream_too_large"
+    )
+
+def make_docx_document(document):
+    buffer = io.BytesIO()
+
+    document.save(buffer)
+
+    return buffer.getvalue()
+
+
+def test_extract_docx_paragraphs():
+    document = Document()
+
+    document.add_heading(
+        "Jordan Example",
+        level=1,
+    )
+
+    document.add_paragraph(
+        "Associate Data Analyst"
+    )
+
+    document.add_paragraph(
+        "Python, SQL and Tableau"
+    )
+
+    content = make_docx_document(document)
+
+    result = extract_docx_text(content)
+
+    assert "Jordan Example" in result.text
+
+    assert "Associate Data Analyst" in result.text
+
+    assert "Python, SQL and Tableau" in result.text
+
+    assert result.source_format == "docx"
+
+    assert result.extraction_method == "python-docx"
+
+    assert result.page_count is None
+
+    assert result.pages_with_text is None
+
+    assert result.character_count == len(
+        result.text
+    )
+
+def test_docx_preserves_document_order():
+    document = Document()
+
+    document.add_paragraph("Technical Skills")
+
+    table = document.add_table(
+        rows=1,
+        cols=2,
+    )
+
+    table.cell(0, 0).text = "Python"
+
+    table.cell(0, 1).text = "SQL"
+
+    document.add_paragraph("Education")
+
+    result = extract_docx_text(
+        make_docx_document(document)
+    )
+
+    assert result.text.splitlines() == [
+        "Technical Skills",
+        "Python",
+        "SQL",
+        "Education",
+    ]
+
+def test_extract_nested_docx_tables():
+    document = Document()
+
+    table = document.add_table(
+        rows=1,
+        cols=1,
+    )
+
+    cell = table.cell(0, 0)
+
+    cell.text = "Work Experience"
+
+    nested_table = cell.add_table(
+        rows=1,
+        cols=1,
+    )
+
+    nested_table.cell(0, 0).text = (
+        "Data Analyst Intern"
+    )
+
+    result = extract_docx_text(
+        make_docx_document(document)
+    )
+
+    assert "Work Experience" in result.text
+
+    assert "Data Analyst Intern" in result.text
+
+def test_docx_merged_cells_are_not_duplicated():
+    document = Document()
+
+    table = document.add_table(
+        rows=2,
+        cols=2,
+    )
+
+    merged = table.cell(0, 0).merge(
+        table.cell(0, 1)
+    )
+
+    merged.text = "Technical Skills"
+
+    table.cell(1, 0).text = "Python"
+
+    table.cell(1, 1).text = "SQL"
+
+    result = extract_docx_text(
+        make_docx_document(document)
+    )
+
+    assert result.text.count(
+        "Technical Skills"
+    ) == 1
+
+    assert "Python" in result.text
+
+    assert "SQL" in result.text
+
+def test_blank_docx_has_no_extractable_text():
+    document = Document()
+
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_docx_text(
+            make_docx_document(document)
+        )
+
+    assert error.value.code == (
+        "no_extractable_text"
+    )
+
+@pytest.mark.parametrize(
+    "content, expected_code",
+    [
+        (b"", "empty_document"),
+
+        (
+            b"This is not a Word document.",
+            "invalid_docx",
+        ),
+    ],
+)
+def test_invalid_docx_extraction(
+    content,
+    expected_code,
+):
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_docx_text(content)
+
+    assert error.value.code == expected_code
+
+def test_docx_file_size_limit(monkeypatch):
+    document = Document()
+
+    document.add_paragraph("Sample resume")
+
+    content = make_docx_document(document)
+
+    monkeypatch.setattr(
+        document_extraction,
+        "MAX_FILE_SIZE",
+        10,
+    )
+
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_docx_text(content)
+
+    assert error.value.code == "file_too_large"
+
+def test_docx_character_limit(monkeypatch):
+    document = Document()
+
+    document.add_paragraph(
+        "Python SQL Machine Learning"
+    )
+
+    monkeypatch.setattr(
+        document_extraction,
+        "MAX_EXTRACTED_CHARACTERS",
+        10,
+    )
+
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_docx_text(
+            make_docx_document(document)
+        )
+
+    assert error.value.code == (
+        "text_limit_exceeded"
+    )
+
+def test_docx_table_depth_limit(monkeypatch):
+    document = Document()
+
+    table = document.add_table(
+        rows=1,
+        cols=1,
+    )
+
+    nested = table.cell(0, 0).add_table(
+        rows=1,
+        cols=1,
+    )
+
+    nested.cell(0, 0).text = "Nested content"
+
+    monkeypatch.setattr(
+        document_extraction,
+        "MAX_DOCX_TABLE_DEPTH",
+        1,
+    )
+
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_docx_text(
+            make_docx_document(document)
+        )
+
+    assert error.value.code == (
+        "table_depth_exceeded"
+    )
+
+def test_docx_block_limit(monkeypatch):
+    document = Document()
+
+    document.add_paragraph("First paragraph")
+
+    document.add_paragraph("Second paragraph")
+
+    monkeypatch.setattr(
+        document_extraction,
+        "MAX_DOCX_BLOCKS",
+        1,
+    )
+
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_docx_text(
+            make_docx_document(document)
+        )
+
+    assert error.value.code == (
+        "block_limit_exceeded"
+    )
+
+@pytest.mark.parametrize(
+    "extension",
+    [".pdf", ".docx"],
+)
+def test_unified_document_extraction(extension):
+
+    if extension == ".pdf":
+        content = make_pdf([
+            "Python and SQL"
+        ])
+
+    else:
+        document = Document()
+
+        document.add_paragraph(
+            "Python and SQL"
+        )
+
+        content = make_docx_document(document)
+
+    result = extract_document_text(
+        content,
+        extension,
+    )
+
+    assert "Python and SQL" in result.text
+
+    assert result.source_format == (
+        extension.lstrip(".")
+    )
+
+
+def test_unsupported_extraction_format():
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+
+        extract_document_text(
+            b"Sample resume",
+            ".txt",
+        )
+
+    assert error.value.code == (
+        "unsupported_format"
     )
