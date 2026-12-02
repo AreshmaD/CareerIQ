@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from enum import Enum
 
 from sqlalchemy import (
+    CheckConstraint,
     Column,
     Integer,
     String,
@@ -201,4 +202,73 @@ class FollowUp(Base):
     application = relationship(
         "Application",
         back_populates="follow_ups"
+    )
+
+class ResumeDocument(Base):
+    __tablename__ = "resume_documents"
+
+    __table_args__ = (
+        CheckConstraint(
+            "size_bytes > 0 AND size_bytes <= 10485760",
+            name="ck_resume_document_size",
+        ),
+        CheckConstraint(
+            "length(sha256) = 64",
+            name="ck_resume_document_sha256",
+        ),
+        CheckConstraint(
+            "("
+            "extension = '.pdf' "
+            "AND content_type = 'application/pdf'"
+            ") OR ("
+            "extension = '.docx' "
+            "AND content_type = "
+            "'application/vnd.openxmlformats-officedocument"
+            ".wordprocessingml.document'"
+            ")",
+            name="ck_resume_document_type",
+        ),
+    )
+
+    id = Column(
+        Integer,
+        primary_key=True,
+    )
+
+    original_filename = Column(
+        String(255),
+        nullable=False,
+    )
+
+    storage_key = Column(
+        String(64),
+        unique=True,
+        nullable=False,
+    )
+
+    extension = Column(
+        String(5),
+        nullable=False,
+    )
+
+    content_type = Column(
+        String(100),
+        nullable=False,
+    )
+
+    size_bytes = Column(
+        Integer,
+        nullable=False,
+    )
+
+    sha256 = Column(
+        String(64),
+        unique=True,
+        nullable=False,
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
     )
