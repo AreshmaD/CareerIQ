@@ -11,7 +11,9 @@ from app.schemas.analytics import (
     ConversionStageResponse,
     ConversionResponse,
     TrendPointResponse,
-    TrendsResponse
+    TrendsResponse,
+    PerformanceGroupResponse,
+    PerformanceResponse
 )
 from app.models import ApplicationStatus
 
@@ -376,4 +378,93 @@ def get_trends(
         peak_period=peak_period,
 
         points=points
+    )
+
+SMALL_SAMPLE_THRESHOLD = 5
+
+
+def get_performance(
+    db: Session,
+    group_by: Literal["category", "company"]
+) -> PerformanceResponse:
+
+    rows = (
+        analytics_repository.get_grouped_performance(
+            db,
+            group_by
+        )
+    )
+
+    groups = []
+
+    for row in rows:
+
+        total = row["total_applications"]
+
+        groups.append(
+
+            PerformanceGroupResponse(
+
+                name=row["name"],
+
+                company_id=row["company_id"],
+
+                total_applications=total,
+
+                active_applications=(
+                    row["active_applications"]
+                ),
+
+                responded_applications=(
+                    row["responded_applications"]
+                ),
+
+                interviewed_applications=(
+                    row["interviewed_applications"]
+                ),
+
+                offered_applications=(
+                    row["offered_applications"]
+                ),
+
+                accepted_applications=(
+                    row["accepted_applications"]
+                ),
+
+                response_rate=calculate_percentage(
+                    row["responded_applications"],
+                    total
+                ),
+
+                interview_rate=calculate_percentage(
+                    row["interviewed_applications"],
+                    total
+                ),
+
+                offer_rate=calculate_percentage(
+                    row["offered_applications"],
+                    total
+                ),
+
+                acceptance_rate=calculate_percentage(
+                    row["accepted_applications"],
+                    total
+                ),
+
+                small_sample=(
+                    total < SMALL_SAMPLE_THRESHOLD
+                )
+            )
+        )
+
+    return PerformanceResponse(
+
+        group_by=group_by,
+
+        total_applications=sum(
+            group.total_applications
+            for group in groups
+        ),
+
+        groups=groups
     )

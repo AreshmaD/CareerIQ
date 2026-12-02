@@ -1,4 +1,5 @@
-from sqlalchemy import select, func, case
+from sqlalchemy import select, func, case, and_, literal
+from typing import Literal
 from sqlalchemy.orm import Session
 from datetime import date, datetime, time
 
@@ -253,3 +254,147 @@ def get_daily_application_counts(
         date.fromisoformat(day): count
         for day, count in rows
     }
+
+def count_distinct_applications(condition):
+
+    return func.count(
+        func.distinct(
+            case(
+                (
+                    condition,
+                    Application.id
+                ),
+                else_=None
+            )
+        )
+    )
+
+def get_grouped_performance(
+    db: Session,
+    group_by: Literal["category", "company"]
+):
+
+    # 1. Determine the grouping dimension.
+    if group_by == "category":
+
+        group_name = func.coalesce(
+            func.nullif(
+                func.trim(Job.category),
+                ""
+            ),
+            "Uncategorized"
+        )
+
+        group_id = literal(None)
+
+        grouping_columns = [
+            group_name
+        ]
+
+    elif group_by == "company":
+
+        group_name = Company.name
+
+        group_id = Company.id
+
+        grouping_columns = [
+            Company.id,
+            Company.name
+        ]
+
+    else:
+
+        raise ValueError(
+            "Unsupported grouping dimension"
+        )
+
+    # 2. Count unique applications.
+    total = func.count(
+        func.distinct(Application.id)
+    )
+
+    # 3. Build the aggregation query.
+    stmt = (
+        select(
+
+            group_name.label("name"),
+
+            group_id.label("company_id"),
+
+            total.label("total_applications"),
+
+            count_distinct_applications(
+                Application.status.in_(
+                    ACTIVE_STATUSES
+                )
+            ).label("active_applications"),
+
+            count_distinct_applications(
+                ApplicationEvent.new_status.in_(
+                    RESPONSE_STATUSES
+                )
+            ).label("responded_applications"),
+
+            count_distinct_applications(
+                ApplicationEvent.new_status
+                == S.INTERVIEW
+            ).label("interviewed_applications"),
+
+            count_distinct_applications(
+                ApplicationEvent.new_status.in_(
+                    OFFER_STATUSES
+                )
+            ).label("offered_applications"),
+
+            count_distinct_applications(
+                ApplicationEvent.new_status
+                == S.ACCEPTED
+            ).label("accepted_applications")
+        )
+        .select_from(Application)
+        .join(
+            Job,
+            Job.id == Application.job_id
+        )
+    )
+
+    # 4. Join companies when needed.
+    if group_by == "company":
+
+        stmt = stmt.join(
+            Company,
+            Company.id == Job.company_id
+        )
+
+    # 5. Include historical application events.
+    stmt = stmt.outerjoin(
+
+        ApplicationEvent,
+
+        and_(
+            ApplicationEvent.application_id
+            == Application.id,
+
+            ApplicationEvent.event_at
+            >= Application.applied_at
+        )
+    )
+
+    # 6. Group and sort the results.
+    stmt = (
+        stmt
+        .group_by(*grouping_columns)
+        .order_by(
+            total.desc(),
+            group_name.asc()
+        )
+    )
+
+    rows = db.execute(
+        stmt
+    ).mappings().all()
+
+    return [
+        dict(row)
+        for row in rows
+    ]

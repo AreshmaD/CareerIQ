@@ -10,7 +10,8 @@ from app.schemas.analytics import (
     AnalyticsOverviewResponse,
     PipelineResponse,
     ConversionResponse,
-    TrendsResponse
+    TrendsResponse,
+    PerformanceResponse
 )
 
 
@@ -95,4 +96,31 @@ def get_trends(
         periods=periods,
 
         as_of=as_of
+    )
+
+@router.get(
+    "/categories",
+    response_model=PerformanceResponse
+)
+def get_category_performance(
+    db: Session = Depends(get_db)
+):
+
+    return analytics_service.get_performance(
+        db,
+        group_by="category"
+    )
+
+
+@router.get(
+    "/companies",
+    response_model=PerformanceResponse
+)
+def get_company_performance(
+    db: Session = Depends(get_db)
+):
+
+    return analytics_service.get_performance(
+        db,
+        group_by="company"
     )

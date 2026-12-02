@@ -1,5 +1,4 @@
-from datetime import timedelta, date, datetime
-
+from datetime import timedelta, date, datetime, timedelta
 import pytest
 
 from fastapi.testclient import TestClient
@@ -855,3 +854,346 @@ def test_invalid_trend_parameters(client):
         )
 
         assert response.status_code == 422
+
+def test_category_performance(client, db):
+
+    response = client.get(
+        "/api/v1/analytics/categories"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["group_by"] == "category"
+    assert data["total_applications"] == 50
+
+    applications = db.scalars(
+        select(Application)
+    ).all()
+
+    expected_counts = {}
+
+    for application in applications:
+
+        category = (
+            (application.job.category or "")
+            .strip()
+            or "Uncategorized"
+        )
+
+        expected_counts[category] = (
+            expected_counts.get(category, 0) + 1
+        )
+
+    actual_counts = {
+
+        group["name"]: group["total_applications"]
+
+        for group in data["groups"]
+    }
+
+    assert actual_counts == expected_counts
+
+    for group in data["groups"]:
+
+        assert group["company_id"] is None
+
+        assert group["small_sample"] == (
+            group["total_applications"] < 5
+        )
+
+        assert group["interview_rate"] == round(
+
+            group["interviewed_applications"]
+            / group["total_applications"] * 100,
+
+            2
+        ) 
+def test_company_performance(client, db):
+
+    response = client.get(
+        "/api/v1/analytics/companies"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["group_by"] == "company"
+    assert data["total_applications"] == 50
+
+    applications = db.scalars(
+        select(Application)
+    ).all()
+
+    expected_counts = {}
+
+    for application in applications:
+
+        company_id = application.job.company_id
+
+        expected_counts[company_id] = (
+            expected_counts.get(company_id, 0) + 1
+        )
+
+    actual_counts = {
+
+        group["company_id"]: group["total_applications"]
+
+        for group in data["groups"]
+    }
+
+    assert actual_counts == expected_counts
+
+    overview = client.get(
+        "/api/v1/analytics/overview"
+    ).json()
+
+    for field in (
+        "total_applications",
+        "active_applications",
+        "responded_applications",
+        "interviewed_applications",
+        "offered_applications"
+    ):
+
+        assert sum(
+            group[field]
+            for group in data["groups"]
+        ) == overview[field]
+
+    for group in data["groups"]:
+
+        company = db.get(
+            Company,
+            group["company_id"]
+        )
+
+        assert group["name"] == company.name
+
+def test_uncategorized_performance(client, db):
+
+    job_ids = db.scalars(
+
+        select(Application.job_id)
+        .order_by(Application.id)
+        .limit(2)
+
+    ).all()
+
+    db.execute(
+
+        update(Job)
+
+        .where(Job.id == job_ids[0])
+
+        .values(category=None)
+    )
+
+    db.execute(
+
+        update(Job)
+
+        .where(Job.id == job_ids[1])
+
+        .values(category="   ")
+    )
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/categories"
+    )
+
+    assert response.status_code == 200
+
+    groups = {
+
+        group["name"]: group
+
+        for group in response.json()["groups"]
+    }
+
+    assert "Uncategorized" in groups
+
+    assert (
+        groups["Uncategorized"]["total_applications"]
+        >= 2
+    )
+
+    assert (
+        response.json()["total_applications"]
+        == 50
+    )
+
+def test_performance_no_double_counting(client, db):
+
+    application = db.scalars(
+        select(Application)
+    ).first()
+
+    application_id = application.id
+    applied_at = application.applied_at
+
+    # Keep only one application in the test database.
+    db.execute(delete(FollowUp))
+    db.execute(delete(ApplicationEvent))
+
+    db.execute(
+
+        delete(Application)
+
+        .where(
+            Application.id != application_id
+        )
+    )
+
+    S = ApplicationStatus
+
+    application.status = S.ACCEPTED
+
+    history = [
+
+        (None, S.APPLIED, 0),
+
+        (S.APPLIED, S.SCREENING, 2),
+
+        (S.SCREENING, S.INTERVIEW, 4),
+
+        (S.INTERVIEW, S.ASSESSMENT, 5),
+
+        (S.ASSESSMENT, S.INTERVIEW, 7),
+
+        (S.INTERVIEW, S.OFFER, 10),
+
+        (S.OFFER, S.ACCEPTED, 12)
+    ]
+
+    for old_status, new_status, days in history:
+
+        db.add(
+
+            ApplicationEvent(
+
+                application_id=application_id,
+
+                old_status=old_status,
+
+                new_status=new_status,
+
+                event_at=(
+                    applied_at + timedelta(days=days)
+                ),
+
+                source="manual"
+            )
+        )
+
+    db.commit()
+
+    for endpoint in (
+        "categories",
+        "companies"
+    ):
+
+        response = client.get(
+            f"/api/v1/analytics/{endpoint}"
+        )
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data["total_applications"] == 1
+
+        assert len(data["groups"]) == 1
+
+        group = data["groups"][0]
+
+        assert group["total_applications"] == 1
+
+        assert group["active_applications"] == 0
+
+        assert group["responded_applications"] == 1
+
+        assert group["interviewed_applications"] == 1
+
+        assert group["offered_applications"] == 1
+
+        assert group["accepted_applications"] == 1
+
+        assert group["response_rate"] == 100.0
+
+        assert group["interview_rate"] == 100.0
+
+        assert group["offer_rate"] == 100.0
+
+        assert group["acceptance_rate"] == 100.0
+
+        assert group["small_sample"] is True
+
+def test_performance_empty_and_missing_history(
+    client, db
+):
+
+    # Remove history but retain application records.
+    db.execute(delete(ApplicationEvent))
+
+    db.commit()
+
+    for endpoint in (
+        "categories",
+        "companies"
+    ):
+
+        response = client.get(
+            f"/api/v1/analytics/{endpoint}"
+        )
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data["total_applications"] == 50
+
+        for group in data["groups"]:
+
+            assert group["responded_applications"] == 0
+
+            assert group["interviewed_applications"] == 0
+
+            assert group["offered_applications"] == 0
+
+            assert group["accepted_applications"] == 0
+
+            assert group["response_rate"] == 0.0
+
+            assert group["interview_rate"] == 0.0
+
+            assert group["offer_rate"] == 0.0
+
+            assert group["acceptance_rate"] == 0.0
+
+    # Remove applications from the isolated test DB.
+    db.execute(delete(FollowUp))
+    db.execute(delete(Application))
+
+    db.commit()
+
+    for endpoint in (
+        "categories",
+        "companies"
+    ):
+
+        response = client.get(
+            f"/api/v1/analytics/{endpoint}"
+        )
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data["total_applications"] == 0
+
+        assert data["groups"] == []

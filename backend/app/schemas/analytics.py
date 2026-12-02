@@ -72,3 +72,32 @@ class TrendsResponse(BaseModel):
     peak_period: date | None
 
     points: list[TrendPointResponse]
+
+class PerformanceGroupResponse(BaseModel):
+
+    name: str
+    company_id: int | None = None
+
+    total_applications: int
+    active_applications: int
+
+    responded_applications: int
+    interviewed_applications: int
+    offered_applications: int
+    accepted_applications: int
+
+    response_rate: float
+    interview_rate: float
+    offer_rate: float
+    acceptance_rate: float
+
+    small_sample: bool
+
+
+class PerformanceResponse(BaseModel):
+
+    group_by: Literal["category", "company"]
+
+    total_applications: int
+
+    groups: list[PerformanceGroupResponse]
