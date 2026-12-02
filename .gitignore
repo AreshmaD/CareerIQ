@@ -1,29 +1,56 @@
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
+venv/
 .pytest_cache/
 
-# Secrets and credentials
-.env
-credentials.json
-token.json
-
-# Private personal data
-backend/data/private/
-uploads/
-resumes/
+# Test coverage
+.coverage
+.coverage.*
+htmlcov/
 
 # Local databases
 *.db
-*.sqlite
-*.sqlite3
 *.db-wal
 *.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Private data
+backend/data/private/
+
+# Generated development data
+backend/data/demo/
+
+# Personal documents and uploads
+backend/uploads/
+backend/data/resumes/
+backend/data/documents/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# macOS
+.DS_Store
 
 # Frontend
 node_modules/
 dist/
+dist-ssr/
+.vite/
 
-# macOS
-.DS_Store
+# IDE settings
+.idea/
+.vscode/
