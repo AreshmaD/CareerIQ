@@ -269,3 +269,99 @@ def read_resume_file(
         )
 
     return content
+
+class ResumeNotFoundError(LookupError):
+    """Raised when a resume record no longer exists."""
+
+
+class ResumeCleanupError(ResumeStorageError):
+    """Metadata deleted, but physical file cleanup failed."""
+
+
+def delete_resume(
+    db: Session,
+    document: ResumeDocument,
+    storage_dir: Path,
+) -> None:
+    """
+    Delete resume metadata and its physical file.
+
+    This service owns the database transaction.
+    Use a dedicated request session.
+    """
+
+    document_id = document.id
+    storage_key = document.storage_key
+
+    path = _storage_path(
+        Path(storage_dir),
+        storage_key,
+    )
+
+    if path.suffix != document.extension:
+        raise ResumeStorageError(
+            "Stored document type does not match."
+        )
+
+    temporary_path = path.with_name(
+        f".deleting-{uuid4().hex}-{storage_key}"
+    )
+
+    file_moved = False
+
+    try:
+        # Delete only the expected database record.
+        # The operation remains uncommitted.
+
+        result = db.execute(
+            ResumeDocument.__table__.delete().where(
+                ResumeDocument.id == document_id,
+                ResumeDocument.storage_key == storage_key,
+            )
+        )
+
+        if result.rowcount != 1:
+            raise ResumeNotFoundError(
+                "Resume not found."
+            )
+
+        # Inspect the file without following symlinks.
+
+        try:
+            file_stat = path.lstat()
+        except FileNotFoundError:
+            file_stat = None
+
+        if file_stat is not None:
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise ResumeStorageError(
+                    "Stored resume is not a regular file."
+                )
+
+            # Keep the file recoverable until commit.
+
+            path.rename(temporary_path)
+            file_moved = True
+
+        db.commit()
+
+    except Exception:
+        try:
+            if file_moved:
+                temporary_path.rename(path)
+        finally:
+            db.rollback()
+
+        raise
+
+    # The database deletion has been committed.
+    # Now permanently remove the temporary file.
+
+    if file_moved:
+        try:
+            temporary_path.unlink()
+        except OSError as exc:
+            raise ResumeCleanupError(
+                "Resume metadata deleted, "
+                "but file cleanup failed."
+            ) from exc

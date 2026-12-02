@@ -379,3 +379,51 @@ def test_storage_directories_are_isolated(
     )
 
     assert demo_storage != private_storage
+
+def test_failed_deletion_restores_file(
+    resume_db,
+    storage_dir,
+    monkeypatch,
+):
+    validated = make_resume()
+
+    document = store_resume(
+        resume_db,
+        validated,
+        storage_dir,
+    )
+
+    document_id = document.id
+    path = storage_dir / document.storage_key
+
+    def failing_commit():
+        raise RuntimeError(
+            "Simulated deletion commit failure"
+        )
+
+    monkeypatch.setattr(
+        resume_db,
+        "commit",
+        failing_commit,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Simulated deletion commit failure",
+    ):
+        resume_storage.delete_resume(
+            resume_db,
+            document,
+            storage_dir,
+        )
+
+    assert path.exists()
+    assert path.read_bytes() == validated.content
+
+    assert resume_db.get(
+        ResumeDocument,
+        document_id,
+    ) is not None
+
+    assert count_documents(resume_db) == 1
+    assert len(list(storage_dir.iterdir())) == 1
