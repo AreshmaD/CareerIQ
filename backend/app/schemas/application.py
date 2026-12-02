@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from pydantic import (BaseModel, ConfigDict, Field, field_validator)
+from pydantic import (BaseModel, ConfigDict, Field, field_validator, model_validator)
 
 from app.models import ApplicationStatus, Priority
 from app.schemas.job import JobResponse
@@ -86,3 +86,44 @@ class ApplicationCreate(BaseModel):
             )
 
         return value
+
+class ApplicationUpdate(BaseModel):
+
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid"
+    )
+
+    status: ApplicationStatus | None = None
+
+    priority: Priority | None = None
+
+    resume_version: str | None = Field(
+        default=None,
+        max_length=100
+    )
+
+    notes: str | None = Field(
+        default=None,
+        max_length=10000
+    )
+
+    @model_validator(mode="after")
+    def validate_update(self):
+
+        if not self.model_fields_set:
+            raise ValueError(
+                "At least one field must be provided"
+            )
+
+        for field in ("status", "priority"):
+
+            if (
+                field in self.model_fields_set
+                and getattr(self, field) is None
+            ):
+                raise ValueError(
+                    f"{field} cannot be null"
+                )
+
+        return self

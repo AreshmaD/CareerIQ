@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update 
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
@@ -118,3 +118,26 @@ def create_application_event(
     db.flush()
 
     return event
+
+def update_application(
+    db: Session,
+    application: Application,
+    changes: dict
+):
+
+    stmt = (
+        update(Application)
+        .where(
+            Application.id == application.id,
+            Application.updated_at
+            == application.updated_at
+        )
+        .values(**changes)
+        .execution_options(
+            synchronize_session=False
+        )
+    )
+
+    result = db.execute(stmt)
+
+    return result.rowcount == 1

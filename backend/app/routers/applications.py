@@ -17,7 +17,8 @@ from app.models import (
 from app.schemas.application import (
     ApplicationResponse,
     ApplicationEventResponse,
-    ApplicationCreate
+    ApplicationCreate,
+    ApplicationUpdate
 )
 
 from app.repositories import application_repository
@@ -142,5 +143,50 @@ def create_application(
 
         raise HTTPException(
             status_code=422,
+            detail=str(exc)
+        ) from exc
+
+@router.patch(
+    "/{application_id}",
+    response_model=ApplicationResponse,
+    responses={
+        404: {
+            "description": "Application not found"
+        },
+        409: {
+            "description": (
+                "Invalid transition or update conflict"
+            )
+        }
+    }
+)
+def update_application(
+    application_id: int,
+    payload: ApplicationUpdate,
+    db: Session = Depends(get_db)
+):
+
+    try:
+
+        return application_service.update_application(
+            db,
+            application_id,
+            payload
+        )
+
+    except RecordNotFoundError as exc:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        ) from exc
+
+    except (
+        application_service.InvalidStatusTransitionError,
+        application_service.ConcurrentApplicationUpdateError
+    ) as exc:
+
+        raise HTTPException(
+            status_code=409,
             detail=str(exc)
         ) from exc

@@ -174,3 +174,234 @@ def test_application_transaction_rollback(
     )
 
     assert application is None
+
+def get_applied_application(client):
+
+    response = client.get(
+        "/api/v1/applications/",
+        params={"status": "applied"}
+    )
+
+    assert response.status_code == 200
+
+    return response.json()[0]
+
+
+def get_history(client, application_id):
+
+    response = client.get(
+        f"/api/v1/applications/{application_id}/events"
+    )
+
+    assert response.status_code == 200
+
+    return response.json()
+
+
+def test_update_application_status(client):
+
+    application = get_applied_application(client)
+
+    response = client.patch(
+        f"/api/v1/applications/{application['id']}",
+        json={"status": "screening"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "screening"
+
+    events = get_history(
+        client, application["id"]
+    )
+
+    assert events[-1]["old_status"] == "applied"
+    assert events[-1]["new_status"] == "screening"
+
+
+def test_skip_application_stage(client):
+
+    application = get_applied_application(client)
+
+    response = client.patch(
+        f"/api/v1/applications/{application['id']}",
+        json={"status": "interview"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "interview"
+
+
+def test_invalid_status_transition(client):
+
+    application = get_applied_application(client)
+
+    response = client.patch(
+        f"/api/v1/applications/{application['id']}",
+        json={"status": "accepted"}
+    )
+
+    assert response.status_code == 409
+
+    saved = client.get(
+        f"/api/v1/applications/{application['id']}"
+    ).json()
+
+    assert saved["status"] == "applied"
+
+
+def test_same_status_no_duplicate_event(client):
+
+    application = get_applied_application(client)
+
+    application_id = application["id"]
+
+    before = get_history(client, application_id)
+
+    response = client.patch(
+        f"/api/v1/applications/{application_id}",
+        json={"status": "applied"}
+    )
+
+    assert response.status_code == 200
+
+    after = get_history(client, application_id)
+
+    assert before == after
+
+
+def test_update_application_priority(client):
+
+    application = get_applied_application(client)
+
+    priority = (
+        "low"
+        if application["priority"] == "high"
+        else "high"
+    )
+
+    before = get_history(
+        client, application["id"]
+    )
+
+    response = client.patch(
+        f"/api/v1/applications/{application['id']}",
+        json={"priority": priority}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["priority"] == priority
+    assert response.json()["status"] == "applied"
+
+    after = get_history(
+        client, application["id"]
+    )
+
+    assert before == after
+
+
+def test_clear_application_notes(client):
+
+    application = get_applied_application(client)
+
+    response = client.patch(
+        f"/api/v1/applications/{application['id']}",
+        json={"notes": None}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["notes"] is None
+
+
+def test_update_resume_version(client):
+
+    application = get_applied_application(client)
+
+    response = client.patch(
+        f"/api/v1/applications/{application['id']}",
+        json={"resume_version": "Resume v2"}
+    )
+
+    assert response.status_code == 200
+
+    assert (
+        response.json()["resume_version"]
+        == "Resume v2"
+    )
+
+
+def test_invalid_application_update(client):
+
+    application = get_applied_application(client)
+
+    url = (
+        f"/api/v1/applications/{application['id']}"
+    )
+
+    for payload in (
+        {},
+        {"status": None},
+        {"priority": None},
+        {"status": "unknown"}
+    ):
+
+        response = client.patch(
+            url, json=payload
+        )
+
+        assert response.status_code == 422
+
+
+def test_update_application_not_found(client):
+
+    response = client.patch(
+        "/api/v1/applications/99999",
+        json={"priority": "high"}
+    )
+
+    assert response.status_code == 404
+
+
+def test_status_update_transaction_rollback(
+    client, monkeypatch
+):
+
+    application = get_applied_application(client)
+
+    application_id = application["id"]
+
+    before = get_history(
+        client, application_id
+    )
+
+    def fail_event_creation(*args, **kwargs):
+        raise RuntimeError(
+            "Simulated history failure"
+        )
+
+    monkeypatch.setattr(
+        application_repository,
+        "create_application_event",
+        fail_event_creation
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Simulated history failure"
+    ):
+
+        client.patch(
+            f"/api/v1/applications/{application_id}",
+            json={"status": "interview"}
+        )
+
+    saved = client.get(
+        f"/api/v1/applications/{application_id}"
+    ).json()
+
+    assert saved["status"] == "applied"
+
+    after = get_history(
+        client, application_id
+    )
+
+    assert before == after

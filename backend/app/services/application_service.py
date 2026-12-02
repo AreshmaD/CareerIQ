@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import ApplicationStatus
 
-from app.schemas.application import ApplicationCreate
+from app.schemas.application import (ApplicationCreate, ApplicationUpdate)
 
 from app.repositories import (
     application_repository,
@@ -113,6 +113,185 @@ def create_application(
             ) from exc
 
         raise
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    db.refresh(application)
+
+    return application
+
+class InvalidStatusTransitionError(Exception):
+    pass
+
+
+class ConcurrentApplicationUpdateError(Exception):
+    pass
+
+
+S = ApplicationStatus
+
+
+ALLOWED_TRANSITIONS = {
+
+    S.APPLIED: {
+        S.SCREENING,
+        S.ASSESSMENT,
+        S.INTERVIEW,
+        S.OFFER,
+        S.REJECTED,
+        S.WITHDRAWN,
+        S.CLOSED
+    },
+
+    S.SCREENING: {
+        S.ASSESSMENT,
+        S.INTERVIEW,
+        S.OFFER,
+        S.REJECTED,
+        S.WITHDRAWN,
+        S.CLOSED
+    },
+
+    S.ASSESSMENT: {
+        S.INTERVIEW,
+        S.OFFER,
+        S.REJECTED,
+        S.WITHDRAWN,
+        S.CLOSED
+    },
+
+    S.INTERVIEW: {
+        S.ASSESSMENT,
+        S.OFFER,
+        S.REJECTED,
+        S.WITHDRAWN,
+        S.CLOSED
+    },
+
+    S.OFFER: {
+        S.ACCEPTED,
+        S.DECLINED,
+        S.WITHDRAWN,
+        S.CLOSED
+    },
+
+    S.ACCEPTED: set(),
+    S.DECLINED: set(),
+    S.REJECTED: set(),
+    S.WITHDRAWN: set(),
+    S.CLOSED: set()
+}
+
+def validate_status_transition(
+    current_status: ApplicationStatus,
+    new_status: ApplicationStatus
+):
+
+    if current_status == new_status:
+        return
+
+    allowed = ALLOWED_TRANSITIONS.get(
+        current_status, set()
+    )
+
+    if new_status not in allowed:
+
+        raise InvalidStatusTransitionError(
+            f"Cannot change status from "
+            f"{current_status.value} "
+            f"to {new_status.value}"
+        )
+
+
+def update_application(
+    db: Session,
+    application_id: int,
+    payload: ApplicationUpdate
+):
+
+    application = (
+        application_repository.get_application_by_id(
+            db, application_id
+        )
+    )
+
+    if application is None:
+        raise RecordNotFoundError(
+            "Application not found"
+        )
+
+    changes = payload.model_dump(
+        exclude_unset=True
+    )
+
+    old_status = application.status
+
+    new_status = changes.get(
+        "status", old_status
+    )
+
+    validate_status_transition(
+        old_status,
+        new_status
+    )
+
+    # Remove fields that have not changed.
+    changes = {
+        field: value
+        for field, value in changes.items()
+        if getattr(application, field) != value
+    }
+
+    # Avoid unnecessary updates and history events.
+    if not changes:
+        return application
+
+    now = datetime.now(
+        timezone.utc
+    ).replace(tzinfo=None)
+
+    changes["updated_at"] = now
+
+    try:
+
+        updated = (
+            application_repository.update_application(
+                db,
+                application,
+                changes
+            )
+        )
+
+        if not updated:
+
+            raise ConcurrentApplicationUpdateError(
+                "Application has changed. "
+                "Refresh and try again."
+            )
+
+        # Record history only when status changes.
+        if old_status != new_status:
+
+            application_repository.create_application_event(
+                db,
+                {
+                    "application_id": application.id,
+                    "old_status": old_status,
+                    "new_status": new_status,
+                    "event_at": now,
+                    "source": "manual",
+                    "notes": (
+                        f"Status changed from "
+                        f"{old_status.value} "
+                        f"to {new_status.value}"
+                    )
+                }
+            )
+
+        db.commit()
 
     except Exception:
 
