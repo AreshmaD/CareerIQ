@@ -121,8 +121,6 @@ CareerIQ aims to solve this problem by providing a centralized platform that hel
 
 CareerIQ follows a layered architecture that separates HTTP handling, business logic, database access, and data validation.
 
-## System Architecture
-
 ```mermaid
 flowchart TD
     A[React Frontend] <--> B[TanStack Query and Axios]
