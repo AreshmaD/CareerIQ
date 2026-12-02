@@ -3,9 +3,13 @@ from sqlalchemy.orm import Session
 from app.repositories import analytics_repository
 
 from app.schemas.analytics import (
-    AnalyticsOverviewResponse
+    AnalyticsOverviewResponse,
+    PipelineStageResponse,
+    PipelineResponse,
+    ConversionStageResponse,
+    ConversionResponse
 )
-
+from app.models import ApplicationStatus
 
 def calculate_percentage(
     numerator: int,
@@ -100,4 +104,107 @@ def get_overview(
             if average_response_days is not None
             else None
         )
+    )
+
+def get_pipeline(
+    db: Session
+) -> PipelineResponse:
+
+    counts = (
+        analytics_repository.get_pipeline_counts(db)
+    )
+
+    total_applications = sum(counts.values())
+
+    stages = [
+
+        PipelineStageResponse(
+
+            status=status,
+
+            count=counts.get(status, 0),
+
+            percentage=calculate_percentage(
+                counts.get(status, 0),
+                total_applications
+            )
+        )
+
+        for status in ApplicationStatus
+    ]
+
+    return PipelineResponse(
+
+        total_applications=total_applications,
+
+        stages=stages
+    )
+
+def get_conversions(
+    db: Session
+) -> ConversionResponse:
+
+    metrics = (
+        analytics_repository.get_application_metrics(db)
+    )
+
+    total = metrics["total_applications"]
+
+    stage_data = [
+
+        (
+            "applied",
+            "Applications submitted",
+            total
+        ),
+
+        (
+            "responded",
+            "Employer responses",
+            metrics["responded_applications"]
+        ),
+
+        (
+            "interview",
+            "Reached interview",
+            metrics["interviewed_applications"]
+        ),
+
+        (
+            "offer",
+            "Received offer",
+            metrics["offered_applications"]
+        ),
+
+        (
+            "accepted",
+            "Accepted offer",
+            metrics["accepted_applications"]
+        )
+    ]
+
+    stages = [
+
+        ConversionStageResponse(
+
+            stage=stage,
+
+            label=label,
+
+            count=count,
+
+            conversion_rate=calculate_percentage(
+                count,
+                total
+            )
+        )
+
+        for stage, label, count in stage_data
+    ]
+
+    return ConversionResponse(
+
+        total_applications=total,
+
+        stages=stages
     )

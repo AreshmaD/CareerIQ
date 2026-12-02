@@ -62,7 +62,6 @@ def get_catalog_metrics(db: Session):
         "active_jobs": active_jobs
     }
 
-
 def get_application_metrics(db: Session):
 
     # Aggregate history into one row per application.
@@ -92,6 +91,17 @@ def get_application_metrics(db: Session):
                     else_=0
                 )
             ).label("received_offer"),
+
+            func.max(
+                case(
+                    (
+                        ApplicationEvent.new_status
+                        == S.ACCEPTED,
+                        1
+                    ),
+                    else_=0
+                )
+            ).label("accepted_offer"),
 
             func.min(
                 case(
@@ -156,6 +166,13 @@ def get_application_metrics(db: Session):
                 0
             ).label("offered_applications"),
 
+            func.coalesce(
+                func.sum(
+                    history.c.accepted_offer
+                ),
+                0
+            ).label("accepted_applications"),
+
             func.avg(
                 func.julianday(
                     history.c.first_response_at
@@ -177,3 +194,20 @@ def get_application_metrics(db: Session):
     result = db.execute(stmt).mappings().one()
 
     return dict(result)
+
+def get_pipeline_counts(db: Session):
+
+    stmt = (
+        select(
+            Application.status,
+            func.count(Application.id).label("count")
+        )
+        .group_by(Application.status)
+    )
+
+    rows = db.execute(stmt).all()
+
+    return {
+        status: count
+        for status, count in rows
+    }

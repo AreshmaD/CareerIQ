@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-
+from app.models import ApplicationStatus
 
 class AnalyticsOverviewResponse(BaseModel):
 
@@ -22,3 +22,29 @@ class AnalyticsOverviewResponse(BaseModel):
     offer_rate: float
 
     average_response_days: float | None
+
+class PipelineStageResponse(BaseModel):
+
+    status: ApplicationStatus
+    count: int
+    percentage: float
+
+
+class PipelineResponse(BaseModel):
+
+    total_applications: int
+    stages: list[PipelineStageResponse]
+
+
+class ConversionStageResponse(BaseModel):
+
+    stage: str
+    label: str
+    count: int
+    conversion_rate: float
+
+
+class ConversionResponse(BaseModel):
+
+    total_applications: int
+    stages: list[ConversionStageResponse]

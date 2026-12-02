@@ -353,3 +353,261 @@ def test_overview_empty_database(client, db):
         else:
 
             assert value == 0
+
+def test_pipeline_distribution(client, db):
+
+    response = client.get(
+        "/api/v1/analytics/pipeline"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    applications = db.scalars(
+        select(Application)
+    ).all()
+
+    assert data["total_applications"] == len(
+        applications
+    )
+
+    stages = data["stages"]
+
+    assert len(stages) == len(ApplicationStatus)
+
+    assert {
+        stage["status"] for stage in stages
+    } == {
+        status.value for status in ApplicationStatus
+    }
+
+    for stage in stages:
+
+        expected_count = sum(
+            a.status.value == stage["status"]
+            for a in applications
+        )
+
+        assert stage["count"] == expected_count
+
+        assert stage["percentage"] == round(
+            expected_count / len(applications) * 100,
+            2
+        )
+
+    assert sum(
+        stage["count"] for stage in stages
+    ) == len(applications)
+
+
+def test_conversion_metrics(client, db):
+
+    response = client.get(
+        "/api/v1/analytics/conversions"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    overview = client.get(
+        "/api/v1/analytics/overview"
+    ).json()
+
+    stages = {
+        stage["stage"]: stage
+        for stage in data["stages"]
+    }
+
+    assert (
+        data["total_applications"]
+        == overview["total_applications"]
+    )
+
+    assert stages["applied"]["count"] == 50
+
+    assert (
+        stages["responded"]["count"]
+        == overview["responded_applications"]
+    )
+
+    assert (
+        stages["interview"]["count"]
+        == overview["interviewed_applications"]
+    )
+
+    assert (
+        stages["offer"]["count"]
+        == overview["offered_applications"]
+    )
+
+    accepted_ids = set(
+        db.scalars(
+            select(ApplicationEvent.application_id)
+            .join(
+                Application,
+                Application.id
+                == ApplicationEvent.application_id
+            )
+            .where(
+                ApplicationEvent.new_status
+                == ApplicationStatus.ACCEPTED,
+                ApplicationEvent.event_at
+                >= Application.applied_at
+            )
+        ).all()
+    )
+
+    assert stages["accepted"]["count"] == len(
+        accepted_ids
+    )
+
+    for stage in stages.values():
+
+        assert stage["conversion_rate"] == round(
+            stage["count"]
+            / data["total_applications"] * 100,
+            2
+        )
+
+
+def test_conversion_skipped_interview(client, db):
+
+    application = db.scalars(
+        select(Application)
+    ).first()
+
+    application_id = application.id
+    applied_at = application.applied_at
+
+    db.execute(delete(FollowUp))
+    db.execute(delete(ApplicationEvent))
+
+    db.execute(
+        delete(Application).where(
+            Application.id != application_id
+        )
+    )
+
+    S = ApplicationStatus
+
+    application.status = S.ACCEPTED
+
+    history = [
+        (None, S.APPLIED, 0),
+        (S.APPLIED, S.OFFER, 2),
+        (S.OFFER, S.ACCEPTED, 3)
+    ]
+
+    for old_status, new_status, days in history:
+
+        db.add(
+            ApplicationEvent(
+                application_id=application_id,
+                old_status=old_status,
+                new_status=new_status,
+                event_at=(
+                    applied_at + timedelta(days=days)
+                ),
+                source="manual"
+            )
+        )
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/conversions"
+    )
+
+    assert response.status_code == 200
+
+    stages = {
+        stage["stage"]: stage
+        for stage in response.json()["stages"]
+    }
+
+    assert stages["applied"]["count"] == 1
+    assert stages["responded"]["count"] == 1
+    assert stages["interview"]["count"] == 0
+    assert stages["offer"]["count"] == 1
+    assert stages["accepted"]["count"] == 1
+
+    assert stages["interview"]["conversion_rate"] == 0.0
+    assert stages["accepted"]["conversion_rate"] == 100.0
+
+
+def test_empty_pipeline_and_conversions(client, db):
+
+    db.execute(delete(FollowUp))
+    db.execute(delete(ApplicationEvent))
+    db.execute(delete(Application))
+
+    db.commit()
+
+    pipeline = client.get(
+        "/api/v1/analytics/pipeline"
+    )
+
+    conversions = client.get(
+        "/api/v1/analytics/conversions"
+    )
+
+    assert pipeline.status_code == 200
+    assert conversions.status_code == 200
+
+    pipeline_data = pipeline.json()
+    conversion_data = conversions.json()
+
+    assert pipeline_data["total_applications"] == 0
+    assert conversion_data["total_applications"] == 0
+
+    assert len(
+        pipeline_data["stages"]
+    ) == len(ApplicationStatus)
+
+    assert len(conversion_data["stages"]) == 5
+
+    for stage in pipeline_data["stages"]:
+
+        assert stage["count"] == 0
+        assert stage["percentage"] == 0.0
+
+    for stage in conversion_data["stages"]:
+
+        assert stage["count"] == 0
+        assert stage["conversion_rate"] == 0.0
+
+
+def test_conversions_without_history(client, db):
+
+    db.execute(delete(ApplicationEvent))
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/conversions"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_applications"] == 50
+
+    stages = {
+        stage["stage"]: stage
+        for stage in data["stages"]
+    }
+
+    assert stages["applied"]["count"] == 50
+
+    for stage in (
+        "responded",
+        "interview",
+        "offer",
+        "accepted"
+    ):
+
+        assert stages[stage]["count"] == 0
+        assert stages[stage]["conversion_rate"] == 0.0
