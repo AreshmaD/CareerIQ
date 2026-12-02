@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends,Query, HTTPException
 
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from datetime import date
+from typing import Literal
 
 from app.schemas.analytics import (
     AnalyticsOverviewResponse,
     PipelineResponse,
-    ConversionResponse
+    ConversionResponse,
+    TrendsResponse
 )
 
 
@@ -50,3 +53,46 @@ def get_conversions(
 ):
 
     return analytics_service.get_conversions(db)
+
+@router.get(
+    "/trends",
+    response_model=TrendsResponse
+)
+def get_trends(
+
+    interval: Literal[
+        "weekly", "monthly"
+    ] = "weekly",
+
+    periods: int = Query(
+        default=12,
+        ge=1,
+        le=52
+    ),
+
+    as_of: date | None = None,
+
+    db: Session = Depends(get_db)
+):
+
+    if as_of is not None and not (
+        date(1900, 1, 1)
+        <= as_of
+        <= date(9998, 12, 31)
+    ):
+
+        raise HTTPException(
+            status_code=422,
+            detail="Reference date is outside supported range"
+        )
+
+    return analytics_service.get_trends(
+
+        db=db,
+
+        interval=interval,
+
+        periods=periods,
+
+        as_of=as_of
+    )

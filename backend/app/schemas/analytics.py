@@ -1,3 +1,6 @@
+from datetime import date
+from typing import Literal
+
 from pydantic import BaseModel
 from app.models import ApplicationStatus
 
@@ -48,3 +51,24 @@ class ConversionResponse(BaseModel):
 
     total_applications: int
     stages: list[ConversionStageResponse]
+
+class TrendPointResponse(BaseModel):
+
+    start_date: date
+    end_date: date
+    applications: int
+
+
+class TrendsResponse(BaseModel):
+
+    interval: Literal["weekly", "monthly"]
+
+    as_of: date
+    periods: int
+
+    total_applications: int
+    average_applications: float
+
+    peak_period: date | None
+
+    points: list[TrendPointResponse]

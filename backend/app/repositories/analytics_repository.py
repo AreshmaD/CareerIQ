@@ -1,5 +1,6 @@
 from sqlalchemy import select, func, case
 from sqlalchemy.orm import Session
+from datetime import date, datetime, time
 
 from app.models import (
     Company,
@@ -210,4 +211,45 @@ def get_pipeline_counts(db: Session):
     return {
         status: count
         for status, count in rows
+    }
+
+def get_daily_application_counts(
+    db: Session,
+    start_date: date,
+    end_date_exclusive: date
+):
+
+    start_at = datetime.combine(
+        start_date, time.min
+    )
+
+    end_at = datetime.combine(
+        end_date_exclusive, time.min
+    )
+
+    application_date = func.date(
+        Application.applied_at
+    )
+
+    stmt = (
+        select(
+            application_date.label("day"),
+
+            func.count(
+                Application.id
+            ).label("count")
+        )
+        .where(
+            Application.applied_at >= start_at,
+            Application.applied_at < end_at
+        )
+        .group_by(application_date)
+        .order_by(application_date)
+    )
+
+    rows = db.execute(stmt).all()
+
+    return {
+        date.fromisoformat(day): count
+        for day, count in rows
     }

@@ -1,10 +1,10 @@
-from datetime import timedelta
+from datetime import timedelta, date, datetime
 
 import pytest
 
 from fastapi.testclient import TestClient
 
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, update
 from sqlalchemy.orm import sessionmaker
 
 from app.main import app
@@ -611,3 +611,247 @@ def test_conversions_without_history(client, db):
 
         assert stages[stage]["count"] == 0
         assert stages[stage]["conversion_rate"] == 0.0
+
+def test_weekly_trends(client, db):
+
+    reference_date = date(2026, 12, 1)
+
+    response = client.get(
+        "/api/v1/analytics/trends",
+        params={
+            "interval": "weekly",
+            "periods": 12,
+            "as_of": reference_date.isoformat()
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["interval"] == "weekly"
+    assert data["periods"] == 12
+    assert len(data["points"]) == 12
+
+    applications = db.scalars(
+        select(Application)
+    ).all()
+
+    for point in data["points"]:
+
+        start = date.fromisoformat(
+            point["start_date"]
+        )
+
+        end = date.fromisoformat(
+            point["end_date"]
+        )
+
+        assert start.weekday() == 0
+
+        expected = sum(
+            start <= a.applied_at.date() <= end
+            for a in applications
+        )
+
+        assert point["applications"] == expected
+
+    expected_total = sum(
+        point["applications"]
+        for point in data["points"]
+    )
+
+    assert (
+        data["total_applications"]
+        == expected_total
+    )
+
+    assert data["average_applications"] == round(
+        expected_total / 12, 2
+    )
+
+    assert (
+        data["points"][-1]["end_date"]
+        == "2026-12-01"
+    )
+
+
+def test_weekly_date_boundaries(client, db):
+
+    # Move existing records outside the test window.
+    db.execute(
+        update(Application).values(
+            applied_at=datetime(2025, 1, 1)
+        )
+    )
+
+    application_ids = db.scalars(
+        select(Application.id)
+        .order_by(Application.id)
+        .limit(6)
+    ).all()
+
+    dates = [
+        datetime(2026, 11, 22, 23, 59),
+        datetime(2026, 11, 23, 0, 0),
+        datetime(2026, 11, 29, 23, 59),
+        datetime(2026, 11, 30, 0, 0),
+        datetime(2026, 12, 1, 23, 59),
+        datetime(2026, 12, 2, 0, 0)
+    ]
+
+    for application_id, applied_at in zip(
+        application_ids, dates
+    ):
+
+        db.execute(
+            update(Application)
+            .where(
+                Application.id == application_id
+            )
+            .values(applied_at=applied_at)
+        )
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/trends",
+        params={
+            "interval": "weekly",
+            "periods": 2,
+            "as_of": "2026-12-01"
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert [
+        point["applications"]
+        for point in data["points"]
+    ] == [2, 2]
+
+    assert data["total_applications"] == 4
+
+
+def test_monthly_trends(client, db):
+
+    db.execute(
+        update(Application).values(
+            applied_at=datetime(2025, 1, 1)
+        )
+    )
+
+    application_ids = db.scalars(
+        select(Application.id)
+        .order_by(Application.id)
+        .limit(3)
+    ).all()
+
+    dates = [
+        datetime(2025, 12, 31),
+        datetime(2026, 2, 1),
+        datetime(2026, 2, 2)
+    ]
+
+    for application_id, applied_at in zip(
+        application_ids, dates
+    ):
+
+        db.execute(
+            update(Application)
+            .where(
+                Application.id == application_id
+            )
+            .values(applied_at=applied_at)
+        )
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/trends",
+        params={
+            "interval": "monthly",
+            "periods": 3,
+            "as_of": "2026-02-01"
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert [
+        point["start_date"]
+        for point in data["points"]
+    ] == [
+        "2025-12-01",
+        "2026-01-01",
+        "2026-02-01"
+    ]
+
+    assert [
+        point["applications"]
+        for point in data["points"]
+    ] == [1, 0, 1]
+
+    assert data["total_applications"] == 2
+
+    assert data["average_applications"] == 0.67
+
+    assert data["peak_period"] == "2025-12-01"
+
+
+def test_empty_application_trends(client, db):
+
+    db.execute(delete(FollowUp))
+    db.execute(delete(ApplicationEvent))
+    db.execute(delete(Application))
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/trends",
+        params={
+            "interval": "weekly",
+            "periods": 4,
+            "as_of": "2026-12-01"
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_applications"] == 0
+    assert data["average_applications"] == 0.0
+    assert data["peak_period"] is None
+
+    assert len(data["points"]) == 4
+
+    assert all(
+        point["applications"] == 0
+        for point in data["points"]
+    )
+
+
+def test_invalid_trend_parameters(client):
+
+    invalid_parameters = [
+        {"interval": "daily"},
+        {"periods": 0},
+        {"periods": -1},
+        {"periods": 100},
+        {"as_of": "invalid-date"},
+        {"as_of": "0001-01-01"}
+    ]
+
+    for params in invalid_parameters:
+
+        response = client.get(
+            "/api/v1/analytics/trends",
+            params=params
+        )
+
+        assert response.status_code == 422

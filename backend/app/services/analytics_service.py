@@ -1,3 +1,5 @@
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal
 from sqlalchemy.orm import Session
 
 from app.repositories import analytics_repository
@@ -7,7 +9,9 @@ from app.schemas.analytics import (
     PipelineStageResponse,
     PipelineResponse,
     ConversionStageResponse,
-    ConversionResponse
+    ConversionResponse,
+    TrendPointResponse,
+    TrendsResponse
 )
 from app.models import ApplicationStatus
 
@@ -207,4 +211,169 @@ def get_conversions(
         total_applications=total,
 
         stages=stages
+    )
+
+def get_week_start(day: date) -> date:
+
+    return day - timedelta(
+        days=day.weekday()
+    )
+
+
+def get_month_start(day: date) -> date:
+
+    return day.replace(day=1)
+
+
+def shift_month(
+    day: date,
+    months: int
+) -> date:
+
+    month_index = (
+        day.year * 12
+        + day.month - 1
+        + months
+    )
+
+    year, month = divmod(
+        month_index, 12
+    )
+
+    return date(
+        year,
+        month + 1,
+        1
+    )
+
+def get_trends(
+    db: Session,
+    interval: Literal["weekly", "monthly"] = "weekly",
+    periods: int = 12,
+    as_of: date | None = None
+) -> TrendsResponse:
+
+    reference_date = (
+        as_of
+        or datetime.now(timezone.utc).date()
+    )
+
+    # 1. Generate calendar period boundaries.
+    if interval == "weekly":
+
+        current_start = get_week_start(
+            reference_date
+        )
+
+        period_starts = [
+            current_start - timedelta(weeks=i)
+
+            for i in range(
+                periods - 1, -1, -1
+            )
+        ]
+
+    else:
+
+        current_start = get_month_start(
+            reference_date
+        )
+
+        period_starts = [
+            shift_month(current_start, -i)
+
+            for i in range(
+                periods - 1, -1, -1
+            )
+        ]
+
+    # 2. Retrieve daily application counts.
+    daily_counts = (
+        analytics_repository.get_daily_application_counts(
+            db,
+            start_date=period_starts[0],
+            end_date_exclusive=(
+                reference_date + timedelta(days=1)
+            )
+        )
+    )
+
+    # 3. Initialize every period with zero.
+    period_counts = {
+        start: 0
+        for start in period_starts
+    }
+
+    # 4. Aggregate daily counts.
+    for day, count in daily_counts.items():
+
+        if interval == "weekly":
+
+            period_start = get_week_start(day)
+
+        else:
+
+            period_start = get_month_start(day)
+
+        period_counts[period_start] += count
+
+    # 5. Build the response points.
+    points = []
+
+    for index, start in enumerate(period_starts):
+
+        if index + 1 < len(period_starts):
+
+            end = (
+                period_starts[index + 1]
+                - timedelta(days=1)
+            )
+
+        else:
+
+            end = reference_date
+
+        points.append(
+            TrendPointResponse(
+                start_date=start,
+                end_date=end,
+                applications=period_counts[start]
+            )
+        )
+
+    # 6. Calculate summary statistics.
+    total = sum(
+        period_counts.values()
+    )
+
+    average = round(
+        total / periods,
+        2
+    )
+
+    peak_period = None
+
+    if total > 0:
+
+        peak_period = max(
+            period_starts,
+            key=lambda start: period_counts[start]
+        )
+
+    # 7. Return the structured response.
+    return TrendsResponse(
+
+        interval=interval,
+
+        as_of=reference_date,
+
+        periods=periods,
+
+        total_applications=total,
+
+        average_applications=average,
+
+        peak_period=peak_period,
+
+        points=points
     )
