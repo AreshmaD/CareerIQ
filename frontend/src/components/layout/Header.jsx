@@ -7,7 +7,12 @@ export default function Header() {
   const { pathname } = useLocation();
 
   const currentPage = navigation.find(
-    (item) => item.path === pathname
+  (item) =>
+    item.path === pathname ||
+    (
+      item.path !== "/" &&
+      pathname.startsWith(`${item.path}/`)
+    )
   );
 
   const today = new Intl.DateTimeFormat("en-US", {

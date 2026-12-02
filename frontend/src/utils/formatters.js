@@ -53,3 +53,45 @@ export function formatStatus(value) {
       letter.toUpperCase()
     );
 }
+
+export function formatSalary(min, max) {
+  const formatter = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+
+  if (min != null && max != null) {
+    if (min === max) {
+      return formatter.format(min);
+    }
+
+    return `${formatter.format(min)} – ${formatter.format(max)}`;
+  }
+
+  if (min != null) {
+    return `From ${formatter.format(min)}`;
+  }
+
+  if (max != null) {
+    return `Up to ${formatter.format(max)}`;
+  }
+
+  return "Salary not disclosed";
+}
+
+export function safeExternalUrl(value) {
+  if (!value) return null;
+
+  try {
+    const url = new URL(value);
+
+    if (["http:", "https:"].includes(url.protocol)) {
+      return url.href;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}

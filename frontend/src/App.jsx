@@ -6,7 +6,10 @@ import {
 } from "react-router-dom";
 
 import AppLayout from "./components/layout/AppLayout";
+
 import Overview from "./pages/Overview";
+import Jobs from "./pages/Jobs";
+import JobDetails from "./pages/JobDetails";
 import PlaceholderPage from "./pages/PlaceholderPage";
 
 import { navigation } from "./constants/navigation";
@@ -18,8 +21,18 @@ function App() {
         <Route element={<AppLayout />}>
           <Route index element={<Overview />} />
 
+          <Route path="/jobs" element={<Jobs />} />
+
+          <Route
+            path="/jobs/:jobId"
+            element={<JobDetails />}
+          />
+
           {navigation
-            .filter((item) => item.path !== "/")
+            .filter(
+              (item) =>
+                !["/", "/jobs"].includes(item.path)
+            )
             .map((item) => (
               <Route
                 key={item.path}
@@ -39,9 +52,7 @@ function App() {
             element={
               <section className="panel empty-state">
                 <h2>Page not found</h2>
-
                 <p>The requested page does not exist.</p>
-
                 <Link to="/" className="text-link">
                   Return to overview
                 </Link>
