@@ -1,3 +1,7 @@
+
+import RecordApplication
+  from "../components/applications/RecordApplication";
+
 import { Link, useParams } from "react-router-dom";
 
 import {
@@ -53,6 +57,8 @@ export default function JobDetails() {
                 </a>
               )}
             </PageHeader>
+
+            <RecordApplication key={job.id} job={job} /> 
 
             <section className="panel">
               <div className="panel-header">

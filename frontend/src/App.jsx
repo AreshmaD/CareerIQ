@@ -6,7 +6,7 @@ import {
 } from "react-router-dom";
 
 import AppLayout from "./components/layout/AppLayout";
-
+import Applications from "./pages/Applications";
 import Overview from "./pages/Overview";
 import Jobs from "./pages/Jobs";
 import JobDetails from "./pages/JobDetails";
@@ -28,10 +28,17 @@ function App() {
             element={<JobDetails />}
           />
 
+          <Route
+            path="/applications"
+            element={<Applications />}
+          />
+
           {navigation
             .filter(
               (item) =>
-                !["/", "/jobs"].includes(item.path)
+                !["/", "/jobs", "/applications"].includes(
+                  item.path
+                )
             )
             .map((item) => (
               <Route

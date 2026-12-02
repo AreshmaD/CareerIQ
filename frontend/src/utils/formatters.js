@@ -95,3 +95,19 @@ export function safeExternalUrl(value) {
     return null;
   }
 }
+
+export function formatUtcDateTime(
+  value,
+  timeZone = "America/Chicago"
+) {
+  if (!value) return "—";
+
+  const hasTimezone =
+    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+
+  const normalized = hasTimezone
+    ? value
+    : `${value}Z`;
+
+  return formatDateTime(normalized, timeZone);
+}
