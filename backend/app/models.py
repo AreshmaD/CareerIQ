@@ -2,12 +2,14 @@ from datetime import datetime, timezone
 from enum import Enum
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     Column,
     Integer,
     String,
     Text,
     DateTime,
+    Float,
     Boolean,
     ForeignKey,
     Enum as SQLEnum
@@ -271,4 +273,140 @@ class ResumeDocument(Base):
         DateTime(timezone=True),
         default=utc_now,
         nullable=False,
+    )
+
+class ResumeExtraction(Base):
+    __tablename__ = "resume_extractions"
+
+    __table_args__ = (
+        CheckConstraint(
+            "length(source_sha256) = 64",
+            name="ck_extraction_source_hash",
+        ),
+        CheckConstraint(
+            "source_format IN ('pdf', 'docx')",
+            name="ck_extraction_source_format",
+        ),
+        CheckConstraint(
+            "quality_status IN ('ok', 'review_required')",
+            name="ck_extraction_quality_status",
+        ),
+        CheckConstraint(
+            "raw_character_count > 0 "
+            "AND character_count > 0 "
+            "AND word_count > 0",
+            name="ck_extraction_text_counts",
+        ),
+        CheckConstraint(
+            "alphanumeric_ratio >= 0 "
+            "AND alphanumeric_ratio <= 1",
+            name="ck_extraction_alphanumeric_ratio",
+        ),
+        CheckConstraint(
+            "("
+            "source_format = 'pdf' "
+            "AND page_count IS NOT NULL "
+            "AND pages_with_text IS NOT NULL "
+            "AND page_count > 0 "
+            "AND pages_with_text > 0 "
+            "AND pages_with_text <= page_count"
+            ") OR ("
+            "source_format = 'docx' "
+            "AND page_count IS NULL "
+            "AND pages_with_text IS NULL"
+            ")",
+            name="ck_extraction_page_counts",
+        ),
+    )
+
+    id = Column(
+        Integer,
+        primary_key=True,
+    )
+
+    resume_id = Column(
+        Integer,
+        ForeignKey(
+            "resume_documents.id",
+            ondelete="CASCADE",
+        ),
+        unique=True,
+        nullable=False,
+    )
+
+    source_sha256 = Column(
+        String(64),
+        nullable=False,
+    )
+
+    pipeline_version = Column(
+        String(20),
+        nullable=False,
+    )
+
+    raw_text = Column(
+        Text,
+        nullable=False,
+    )
+
+    normalized_text = Column(
+        Text,
+        nullable=False,
+    )
+
+    source_format = Column(
+        String(10),
+        nullable=False,
+    )
+
+    extraction_method = Column(
+        String(50),
+        nullable=False,
+    )
+
+    page_count = Column(
+        Integer,
+        nullable=True,
+    )
+
+    pages_with_text = Column(
+        Integer,
+        nullable=True,
+    )
+
+    raw_character_count = Column(
+        Integer,
+        nullable=False,
+    )
+
+    character_count = Column(
+        Integer,
+        nullable=False,
+    )
+
+    word_count = Column(
+        Integer,
+        nullable=False,
+    )
+
+    alphanumeric_ratio = Column(
+        Float,
+        nullable=False,
+    )
+
+    quality_status = Column(
+        String(30),
+        nullable=False,
+    )
+
+    quality_warnings = Column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+
+    extracted_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
     )
