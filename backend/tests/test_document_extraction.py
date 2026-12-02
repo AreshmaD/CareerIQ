@@ -2,6 +2,10 @@ import io
 
 import pytest
 
+import json
+
+from time import perf_counter
+
 from pypdf import PdfWriter
 
 from pypdf.generic import (
@@ -617,3 +621,437 @@ def test_document_preparation_pipeline(extension):
     assert result.quality.status == (
         "review_required"
     )
+
+def make_evaluation_pdf(pages):
+    writer = PdfWriter()
+
+    for lines in pages:
+        page = writer.add_blank_page(
+            width=612,
+            height=792,
+        )
+
+        if not lines:
+            continue
+
+        font = DictionaryObject({
+            NameObject("/Type"):
+                NameObject("/Font"),
+
+            NameObject("/Subtype"):
+                NameObject("/Type1"),
+
+            NameObject("/BaseFont"):
+                NameObject("/Helvetica"),
+        })
+
+        page[NameObject("/Resources")] = (
+            DictionaryObject({
+                NameObject("/Font"):
+                    DictionaryObject({
+                        NameObject("/F1"): font,
+                    }),
+            })
+        )
+
+        commands = []
+
+        for x, y, text in lines:
+            escaped = (
+                text
+                .replace("\\", "\\\\")
+                .replace("(", "\\(")
+                .replace(")", "\\)")
+            )
+
+            commands.append(
+                f"BT /F1 10 Tf "
+                f"1 0 0 1 {x} {y} Tm "
+                f"({escaped}) Tj ET"
+            )
+
+        stream = DecodedStreamObject()
+
+        stream.set_data(
+            "\n".join(commands).encode("ascii")
+        )
+
+        page.replace_contents(stream)
+
+    buffer = io.BytesIO()
+
+    writer.write(buffer)
+
+    return buffer.getvalue()
+
+
+SINGLE_COLUMN_LINES = [
+    (50, 750, "Jordan Example"),
+    (50, 730, "Associate Data Analyst"),
+
+    (50, 690, "Technical Skills"),
+    (50, 675, "Python, SQL, Tableau and Power BI"),
+
+    (50, 640, "Work Experience"),
+    (50, 625, "Developed dashboards for retail analytics"),
+    (50, 610, "Analyzed customer transaction data"),
+
+    (50, 575, "Education"),
+    (50, 560, "MS in Data Science"),
+
+    (50, 525, "Projects"),
+    (50, 510, "Machine learning demand forecasting"),
+]
+
+
+TWO_COLUMN_LINES = [
+    (50, 750, "Jordan Example"),
+    (50, 730, "Associate Data Analyst"),
+
+    (50, 690, "Technical Skills"),
+    (320, 690, "Work Experience"),
+
+    (50, 675, "Python, SQL and Tableau"),
+    (320, 675, "Developed retail dashboards"),
+
+    (50, 640, "Education"),
+    (320, 640, "Projects"),
+
+    (50, 625, "MS in Data Science"),
+    (320, 625, "Machine learning forecasting"),
+
+    (320, 610, "Analyzed customer transaction data"),
+]
+
+def make_evaluation_case(case_id):
+
+    if case_id in ("E01", "E03"):
+        pages = [SINGLE_COLUMN_LINES]
+
+        if case_id == "E03":
+            pages.append([])
+
+        return {
+            "content": make_evaluation_pdf(pages),
+            "extension": ".pdf",
+            "expected_phrases": [
+                "Jordan Example",
+                "Technical Skills",
+                "Python, SQL, Tableau and Power BI",
+                "Work Experience",
+                "Education",
+                "MS in Data Science",
+                "Projects",
+                "Machine learning demand forecasting",
+            ],
+            "expected_warnings": (
+                ["pages_without_text"]
+                if case_id == "E03"
+                else []
+            ),
+            "require_order": True,
+        }
+
+    if case_id == "E02":
+        return {
+            "content": make_evaluation_pdf(
+                [TWO_COLUMN_LINES]
+            ),
+            "extension": ".pdf",
+            "expected_phrases": [
+                "Jordan Example",
+                "Technical Skills",
+                "Python, SQL and Tableau",
+                "Education",
+                "MS in Data Science",
+                "Work Experience",
+                "Developed retail dashboards",
+                "Projects",
+                "Machine learning forecasting",
+            ],
+            "expected_warnings": [],
+            "require_order": False,
+        }
+
+    document = Document()
+
+    if case_id == "E04":
+        document.add_heading(
+            "Jordan Example",
+            level=1,
+        )
+
+        document.add_paragraph(
+            "Associate Data Analyst with experience "
+            "in retail analytics and business intelligence."
+        )
+
+        document.add_heading(
+            "Technical Skills",
+            level=2,
+        )
+
+        table = document.add_table(
+            rows=2,
+            cols=2,
+        )
+
+        table.cell(0, 0).text = "Programming"
+        table.cell(0, 1).text = "Python, SQL"
+
+        table.cell(1, 0).text = "Visualization"
+        table.cell(1, 1).text = "Tableau, Power BI"
+
+        document.add_heading(
+            "Education",
+            level=2,
+        )
+
+        document.add_paragraph(
+            "MS in Data Science"
+        )
+
+        expected_phrases = [
+            "Jordan Example",
+            "Technical Skills",
+            "Programming",
+            "Python, SQL",
+            "Visualization",
+            "Tableau, Power BI",
+            "Education",
+            "MS in Data Science",
+        ]
+
+        expected_warnings = []
+
+    elif case_id == "E05":
+        document.add_heading(
+            "Résumé – José Example",
+            level=1,
+        )
+
+        document.add_paragraph(
+            "International data analyst with experience "
+            "in Python, SQL, Tableau and machine learning."
+        )
+
+        document.add_paragraph(
+            "Languages and education: "
+            "Français, डेटा विज्ञान, 中文."
+        )
+
+        document.add_paragraph(
+            "Developed dashboards and analyzed "
+            "customer transactions."
+        )
+
+        expected_phrases = [
+            "Résumé",
+            "José Example",
+            "Python",
+            "Français",
+            "डेटा विज्ञान",
+            "中文",
+        ]
+
+        expected_warnings = []
+
+    elif case_id == "E06":
+        document.add_paragraph("Python SQL")
+
+        expected_phrases = [
+            "Python",
+            "SQL",
+        ]
+
+        expected_warnings = ["short_text"]
+
+    else:
+        raise ValueError(
+            f"Unknown evaluation case: {case_id}"
+        )
+
+    return {
+        "content": make_docx_document(document),
+        "extension": ".docx",
+        "expected_phrases": expected_phrases,
+        "expected_warnings": expected_warnings,
+        "require_order": True,
+    }
+
+def comparable_text(text):
+    return " ".join(
+        text.casefold().split()
+    )
+
+
+@pytest.mark.parametrize(
+    "case_id",
+    [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+    ],
+)
+def test_extraction_evaluation(case_id):
+    case = make_evaluation_case(case_id)
+
+    start = perf_counter()
+
+    result = prepare_document(
+        content=case["content"],
+        extension=case["extension"],
+    )
+
+    elapsed_ms = (
+        perf_counter() - start
+    ) * 1000
+
+    actual_text = comparable_text(
+        result.normalized_text
+    )
+
+    expected_phrases = case[
+        "expected_phrases"
+    ]
+
+    missing = [
+        phrase
+        for phrase in expected_phrases
+        if comparable_text(phrase)
+        not in actual_text
+    ]
+
+    recall = (
+        len(expected_phrases) - len(missing)
+    ) / len(expected_phrases) * 100
+
+    positions = [
+        actual_text.find(
+            comparable_text(phrase)
+        )
+        for phrase in expected_phrases
+    ]
+
+    reading_order_correct = (
+        not missing
+        and positions == sorted(positions)
+    )
+
+    actual_warnings = sorted(
+        result.quality.warnings
+    )
+
+    expected_warnings = sorted(
+        case["expected_warnings"]
+    )
+
+    report = {
+        "case_id": case_id,
+        "format": result.extraction.source_format,
+        "phrase_recall_pct": round(recall, 2),
+        "missing_phrases": missing,
+        "reading_order_correct": reading_order_correct,
+        "quality_status": result.quality.status,
+        "quality_warnings": actual_warnings,
+        "warnings_correct": (
+            actual_warnings == expected_warnings
+        ),
+        "characters": result.quality.character_count,
+        "words": result.quality.word_count,
+        "elapsed_ms": round(elapsed_ms, 2),
+    }
+
+    print(
+        "\nEVALUATION:",
+        json.dumps(report, ensure_ascii=False),
+    )
+
+    assert recall == 100.0, (
+        f"Missing expected phrases: {missing}"
+    )
+
+    assert actual_warnings == expected_warnings
+
+    expected_status = (
+        "review_required"
+        if expected_warnings
+        else "ok"
+    )
+
+    assert result.quality.status == expected_status
+
+    if case["require_order"]:
+        assert reading_order_correct
+
+@pytest.mark.parametrize(
+    "case_id, expected_code",
+    [
+        ("E07", "no_extractable_text"),
+        ("E08", "encrypted_pdf"),
+        ("E09", "no_extractable_text"),
+        ("E10", "pdf_extraction_failed"),
+    ],
+)
+def test_extraction_evaluation_failures(
+    case_id,
+    expected_code,
+):
+    extension = ".pdf"
+
+    if case_id == "E07":
+        content = make_pdf([""])
+
+    elif case_id == "E08":
+        content = make_pdf(
+            ["Confidential sample resume"],
+            encrypted=True,
+        )
+
+    elif case_id == "E09":
+        extension = ".docx"
+
+        content = make_docx_document(
+            Document()
+        )
+
+    else:
+        content = b"%PDF-1.7\nMalformed document"
+
+    start = perf_counter()
+
+    with pytest.raises(
+        DocumentExtractionError
+    ) as error:
+        prepare_document(
+            content=content,
+            extension=extension,
+        )
+
+    elapsed_ms = (
+        perf_counter() - start
+    ) * 1000
+
+    actual_code = error.value.code
+
+    report = {
+        "case_id": case_id,
+        "format": extension.lstrip("."),
+        "expected_error": expected_code,
+        "actual_error": actual_code,
+        "correctly_rejected": (
+            actual_code == expected_code
+        ),
+        "elapsed_ms": round(elapsed_ms, 2),
+    }
+
+    print(
+        "\nEVALUATION:",
+        json.dumps(report),
+    )
+
+    assert actual_code == expected_code
+
