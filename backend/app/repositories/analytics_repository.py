@@ -2,6 +2,7 @@ from sqlalchemy import select, func, case, and_, literal
 from typing import Literal
 from sqlalchemy.orm import Session
 from datetime import date, datetime, time
+from app.models import FollowUp
 
 from app.models import (
     Company,
@@ -412,3 +413,122 @@ def get_grouped_performance(
         dict(row)
         for row in rows
     ]
+
+def get_follow_up_workload(
+    db: Session,
+    start_at: datetime,
+    end_at: datetime
+):
+
+    pending = FollowUp.completed.is_(False)
+
+    stmt = select(
+
+        func.count(
+            FollowUp.id
+        ).label("total_follow_ups"),
+
+        func.count(
+            case((pending, 1))
+        ).label("pending"),
+
+        func.count(
+            case(
+                (FollowUp.completed.is_(True), 1)
+            )
+        ).label("completed"),
+
+        func.count(
+            case(
+                (
+                    and_(
+                        pending,
+                        FollowUp.due_at < start_at
+                    ),
+                    1
+                )
+            )
+        ).label("overdue"),
+
+        func.count(
+            case(
+                (
+                    and_(
+                        pending,
+                        FollowUp.due_at >= start_at,
+                        FollowUp.due_at < end_at
+                    ),
+                    1
+                )
+            )
+        ).label("due_today"),
+
+        func.count(
+            case(
+                (
+                    and_(
+                        pending,
+                        FollowUp.due_at >= end_at
+                    ),
+                    1
+                )
+            )
+        ).label("upcoming")
+    )
+
+    result = db.execute(
+        stmt
+    ).mappings().one()
+
+    return dict(result)
+
+def get_pending_follow_up_actions(
+    db: Session,
+    limit: int = 10
+):
+
+    stmt = (
+        select(
+            FollowUp.id,
+            FollowUp.application_id,
+            FollowUp.task,
+            FollowUp.due_at,
+            FollowUp.notes,
+
+            Job.title.label("job_title"),
+
+            Company.name.label("company_name")
+        )
+        .select_from(FollowUp)
+        .join(
+            Application,
+            Application.id
+            == FollowUp.application_id
+        )
+        .join(
+            Job,
+            Job.id == Application.job_id
+        )
+        .join(
+            Company,
+            Company.id == Job.company_id
+        )
+        .where(
+            FollowUp.completed.is_(False)
+        )
+        .order_by(
+            FollowUp.due_at.asc(),
+            FollowUp.id.asc()
+        )
+        .limit(limit)
+    )
+
+    rows = db.execute(
+        stmt
+    ).mappings().all()
+
+    return [
+        dict(row)
+        for row in rows
+    ]
+

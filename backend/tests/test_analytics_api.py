@@ -18,6 +18,11 @@ from app.models import (
     FollowUp
 )
 
+from app.services.analytics_service import (
+    get_local_day_boundaries
+)
+
+from zoneinfo import ZoneInfo
 
 @pytest.fixture
 def client(db):
@@ -1445,3 +1450,201 @@ def test_resume_performance_empty_data(client, db):
         "total_applications": 0,
         "groups": []
     }
+
+def test_follow_up_workload(client, db):
+
+    db.execute(delete(FollowUp))
+
+    application_id = db.scalar(
+        select(Application.id)
+        .order_by(Application.id)
+        .limit(1)
+    )
+
+    records = [
+        ("Overdue task", datetime(2026, 12, 1, 5, 59), False),
+        ("Today start", datetime(2026, 12, 1, 6, 0), False),
+        ("Today end", datetime(2026, 12, 2, 5, 59), False),
+        ("Upcoming task", datetime(2026, 12, 2, 6, 0), False),
+        ("Completed task", datetime(2026, 11, 30), True)
+    ]
+
+    for task, due_at, completed in records:
+
+        db.add(
+            FollowUp(
+                application_id=application_id,
+                task=task,
+                due_at=due_at,
+                completed=completed,
+                completed_at=(
+                    datetime(2026, 12, 1)
+                    if completed else None
+                )
+            )
+        )
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/follow-ups",
+        params={
+            "as_of": "2026-12-01",
+            "timezone_name": "America/Chicago"
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_follow_ups"] == 5
+    assert data["pending"] == 4
+    assert data["completed"] == 1
+
+    assert data["overdue"] == 1
+    assert data["due_today"] == 2
+    assert data["upcoming"] == 1
+
+    assert [
+        action["urgency"]
+        for action in data["actions"]
+    ] == [
+        "overdue",
+        "today",
+        "today",
+        "upcoming"
+    ]
+
+    assert all(
+        action["job_title"]
+        and action["company_name"]
+        for action in data["actions"]
+    )
+
+def test_follow_up_daylight_saving():
+
+    zone = ZoneInfo("America/Chicago")
+
+    # Spring: 23-hour day.
+    start, end = get_local_day_boundaries(
+        date(2026, 3, 8),
+        zone
+    )
+
+    assert start == datetime(2026, 3, 8, 6)
+    assert end == datetime(2026, 3, 9, 5)
+
+    assert end - start == timedelta(hours=23)
+
+    # Fall: 25-hour day.
+    start, end = get_local_day_boundaries(
+        date(2026, 11, 1),
+        zone
+    )
+
+    assert start == datetime(2026, 11, 1, 5)
+    assert end == datetime(2026, 11, 2, 6)
+
+    assert end - start == timedelta(hours=25)
+
+def test_follow_up_action_limit(client):
+
+    url = "/api/v1/analytics/follow-ups"
+
+    full = client.get(
+        url,
+        params={
+            "limit": 100,
+            "as_of": "2026-12-01"
+        }
+    )
+
+    limited = client.get(
+        url,
+        params={
+            "limit": 3,
+            "as_of": "2026-12-01"
+        }
+    )
+
+    assert full.status_code == 200
+    assert limited.status_code == 200
+
+    full_data = full.json()
+    limited_data = limited.json()
+
+    assert len(limited_data["actions"]) == 3
+
+    assert limited_data["actions"] == (
+        full_data["actions"][:3]
+    )
+
+    for field in (
+        "total_follow_ups",
+        "pending",
+        "completed",
+        "overdue",
+        "due_today",
+        "upcoming"
+    ):
+
+        assert limited_data[field] == full_data[field]
+
+    due_dates = [
+        datetime.fromisoformat(action["due_at"])
+        for action in full_data["actions"]
+    ]
+
+    assert due_dates == sorted(due_dates)
+
+def test_empty_follow_up_workload(client, db):
+
+    db.execute(delete(FollowUp))
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/follow-ups",
+        params={"as_of": "2026-12-01"}
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    for field in (
+        "total_follow_ups",
+        "pending",
+        "completed",
+        "overdue",
+        "due_today",
+        "upcoming"
+    ):
+
+        assert data[field] == 0
+
+    assert data["actions"] == []
+
+    assert data["timezone"] == "America/Chicago"
+
+def test_invalid_follow_up_analytics_parameters(
+    client
+):
+
+    invalid_parameters = [
+        {"timezone_name": "Invalid/Zone"},
+        {"timezone_name": ""},
+        {"limit": 0},
+        {"limit": 101},
+        {"as_of": "invalid-date"},
+        {"as_of": "0001-01-01"}
+    ]
+
+    for params in invalid_parameters:
+
+        response = client.get(
+            "/api/v1/analytics/follow-ups",
+            params=params
+        )
+
+        assert response.status_code == 422

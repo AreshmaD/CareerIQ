@@ -1,4 +1,5 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, time
+from zoneinfo import ZoneInfo
 from typing import Literal
 from sqlalchemy.orm import Session
 
@@ -13,7 +14,9 @@ from app.schemas.analytics import (
     TrendPointResponse,
     TrendsResponse,
     PerformanceGroupResponse,
-    PerformanceResponse
+    PerformanceResponse,
+    FollowUpActionResponse,
+    FollowUpWorkloadResponse
 )
 from app.models import ApplicationStatus
 
@@ -467,4 +470,116 @@ def get_performance(
         ),
 
         groups=groups
+    )
+
+def get_local_day_boundaries(
+    reference_date: date,
+    zone: ZoneInfo
+):
+
+    local_start = datetime.combine(
+        reference_date,
+        time.min,
+        tzinfo=zone
+    )
+
+    local_end = datetime.combine(
+        reference_date + timedelta(days=1),
+        time.min,
+        tzinfo=zone
+    )
+
+    start_at = local_start.astimezone(
+        timezone.utc
+    ).replace(tzinfo=None)
+
+    end_at = local_end.astimezone(
+        timezone.utc
+    ).replace(tzinfo=None)
+
+    return start_at, end_at
+
+def classify_follow_up(
+    due_at: datetime,
+    start_at: datetime,
+    end_at: datetime
+) -> Literal["overdue", "today", "upcoming"]:
+
+    if due_at < start_at:
+        return "overdue"
+
+    if due_at < end_at:
+        return "today"
+
+    return "upcoming"
+
+def get_follow_up_workload(
+    db: Session,
+    zone: ZoneInfo,
+    as_of: date | None = None,
+    limit: int = 10
+) -> FollowUpWorkloadResponse:
+
+    reference_date = (
+        as_of
+        or datetime.now(zone).date()
+    )
+
+    start_at, end_at = get_local_day_boundaries(
+        reference_date,
+        zone
+    )
+
+    metrics = (
+        analytics_repository.get_follow_up_workload(
+            db,
+            start_at,
+            end_at
+        )
+    )
+
+    rows = (
+        analytics_repository.get_pending_follow_up_actions(
+            db,
+            limit=limit
+        )
+    )
+
+    actions = []
+
+    for row in rows:
+
+        due_at = row["due_at"]
+
+        urgency = classify_follow_up(
+            due_at,
+            start_at,
+            end_at
+        )
+
+        actions.append(
+            FollowUpActionResponse(
+                id=row["id"],
+                application_id=row["application_id"],
+                task=row["task"],
+                job_title=row["job_title"],
+                company_name=row["company_name"],
+                due_at=due_at.replace(
+                    tzinfo=timezone.utc
+                ),
+                notes=row["notes"],
+                urgency=urgency
+            )
+        )
+
+    return FollowUpWorkloadResponse(
+        as_of=reference_date,
+        timezone=zone.key,
+        total_follow_ups=metrics["total_follow_ups"],
+        pending=metrics["pending"],
+        completed=metrics["completed"],
+        overdue=metrics["overdue"],
+        due_today=metrics["due_today"],
+        upcoming=metrics["upcoming"],
+        actions=actions
     )

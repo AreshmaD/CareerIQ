@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -101,3 +101,33 @@ class PerformanceResponse(BaseModel):
     total_applications: int
 
     groups: list[PerformanceGroupResponse]
+
+class FollowUpActionResponse(BaseModel):
+
+    id: int
+    application_id: int
+
+    task: str
+    job_title: str
+    company_name: str
+
+    due_at: datetime
+    notes: str | None = None
+
+    urgency: Literal["overdue", "today", "upcoming"]
+
+
+class FollowUpWorkloadResponse(BaseModel):
+
+    as_of: date
+    timezone: str
+
+    total_follow_ups: int
+    pending: int
+    completed: int
+
+    overdue: int
+    due_today: int
+    upcoming: int
+
+    actions: list[FollowUpActionResponse]
