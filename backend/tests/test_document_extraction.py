@@ -25,6 +25,10 @@ from app.services.document_extraction import (
     extract_document_text,
 )
 
+from app.services.text_preprocessing import (
+    prepare_document,
+)
+
 def make_pdf(
     page_texts,
     encrypted=False,
@@ -574,4 +578,42 @@ def test_unsupported_extraction_format():
 
     assert error.value.code == (
         "unsupported_format"
+    )
+
+@pytest.mark.parametrize(
+    "extension",
+    [".pdf", ".docx"],
+)
+def test_document_preparation_pipeline(extension):
+    text = "Technical Skills: Python   SQL"
+
+    if extension == ".pdf":
+        content = make_pdf([text])
+
+    else:
+        document = Document()
+
+        document.add_paragraph(text)
+
+        content = make_docx_document(document)
+
+    result = prepare_document(
+        content,
+        extension,
+    )
+
+    assert result.normalized_text == (
+        "Technical Skills: Python SQL"
+    )
+
+    assert result.extraction.source_format == (
+        extension.lstrip(".")
+    )
+
+    assert result.quality.character_count == len(
+        result.normalized_text
+    )
+
+    assert result.quality.status == (
+        "review_required"
     )
