@@ -124,3 +124,16 @@ def get_company_performance(
         db,
         group_by="company"
     )
+
+@router.get(
+    "/resumes",
+    response_model=PerformanceResponse
+)
+def get_resume_performance(
+    db: Session = Depends(get_db)
+):
+
+    return analytics_service.get_performance(
+        db,
+        group_by="resume"
+    )

@@ -385,7 +385,7 @@ SMALL_SAMPLE_THRESHOLD = 5
 
 def get_performance(
     db: Session,
-    group_by: Literal["category", "company"]
+    group_by: Literal["category", "company", "resume"]
 ) -> PerformanceResponse:
 
     rows = (

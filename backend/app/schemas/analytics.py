@@ -96,7 +96,7 @@ class PerformanceGroupResponse(BaseModel):
 
 class PerformanceResponse(BaseModel):
 
-    group_by: Literal["category", "company"]
+    group_by: Literal["category", "company", "resume"]
 
     total_applications: int
 

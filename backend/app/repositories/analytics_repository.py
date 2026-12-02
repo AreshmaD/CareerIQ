@@ -271,7 +271,7 @@ def count_distinct_applications(condition):
 
 def get_grouped_performance(
     db: Session,
-    group_by: Literal["category", "company"]
+    group_by: Literal["category", "company", "resume"]
 ):
 
     # 1. Determine the grouping dimension.
@@ -301,6 +301,20 @@ def get_grouped_performance(
             Company.id,
             Company.name
         ]
+
+    elif group_by == "resume":
+
+        group_name = func.coalesce(
+            func.nullif(
+                func.trim(Application.resume_version),
+                ""
+            ),
+            "Not specified"
+        )
+
+        group_id = literal(None)
+        grouping_columns = [group_name]
+
 
     else:
 

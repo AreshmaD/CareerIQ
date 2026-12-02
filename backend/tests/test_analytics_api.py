@@ -1197,3 +1197,251 @@ def test_performance_empty_and_missing_history(
         assert data["total_applications"] == 0
 
         assert data["groups"] == []
+
+def test_resume_performance(client, db):
+
+    response = client.get(
+        "/api/v1/analytics/resumes"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["group_by"] == "resume"
+    assert data["total_applications"] == 50
+
+    applications = db.scalars(
+        select(Application)
+    ).all()
+
+    expected_counts = {}
+
+    for application in applications:
+
+        name = (
+            (application.resume_version or "")
+            .strip()
+            or "Not specified"
+        )
+
+        expected_counts[name] = (
+            expected_counts.get(name, 0) + 1
+        )
+
+    actual_counts = {
+        group["name"]: group["total_applications"]
+        for group in data["groups"]
+    }
+
+    assert actual_counts == expected_counts
+
+    for group in data["groups"]:
+
+        assert group["company_id"] is None
+
+        assert group["small_sample"] == (
+            group["total_applications"] < 5
+        )
+
+def test_resume_performance_metrics(client):
+
+    response = client.get(
+        "/api/v1/analytics/resumes"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    overview = client.get(
+        "/api/v1/analytics/overview"
+    ).json()
+
+    for field in (
+        "total_applications",
+        "active_applications",
+        "responded_applications",
+        "interviewed_applications",
+        "offered_applications"
+    ):
+
+        assert sum(
+            group[field]
+            for group in data["groups"]
+        ) == overview[field]
+
+    conversions = client.get(
+        "/api/v1/analytics/conversions"
+    ).json()
+
+    accepted = next(
+        stage["count"]
+        for stage in conversions["stages"]
+        if stage["stage"] == "accepted"
+    )
+
+    assert sum(
+        group["accepted_applications"]
+        for group in data["groups"]
+    ) == accepted
+
+    rate_fields = {
+        "response_rate": "responded_applications",
+        "interview_rate": "interviewed_applications",
+        "offer_rate": "offered_applications",
+        "acceptance_rate": "accepted_applications"
+    }
+
+    for group in data["groups"]:
+
+        for rate, count in rate_fields.items():
+
+            expected = round(
+                group[count]
+                / group["total_applications"] * 100,
+                2
+            )
+
+            assert group[rate] == expected
+
+def test_missing_resume_versions(client, db):
+
+    application_ids = db.scalars(
+        select(Application.id)
+        .order_by(Application.id)
+        .limit(3)
+    ).all()
+
+    values = [
+        None,
+        "",
+        "   "
+    ]
+
+    for application_id, version in zip(
+        application_ids, values
+    ):
+
+        db.execute(
+            update(Application)
+            .where(
+                Application.id == application_id
+            )
+            .values(resume_version=version)
+        )
+
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/resumes"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    groups = {
+        group["name"]: group
+        for group in data["groups"]
+    }
+
+    assert "Not specified" in groups
+
+    assert (
+        groups["Not specified"]["total_applications"]
+        >= 3
+    )
+
+    assert data["total_applications"] == 50
+
+def test_resume_performance_no_double_counting(
+    client, db
+):
+
+    event = db.scalars(
+        select(ApplicationEvent)
+        .join(
+            Application,
+            Application.id
+            == ApplicationEvent.application_id
+        )
+        .where(
+            ApplicationEvent.new_status
+            == ApplicationStatus.INTERVIEW,
+
+            ApplicationEvent.event_at
+            >= Application.applied_at
+        )
+    ).first()
+
+    assert event is not None
+
+    before = client.get(
+        "/api/v1/analytics/resumes"
+    ).json()
+
+    # Simulate a duplicate interview event.
+    db.add(
+        ApplicationEvent(
+            application_id=event.application_id,
+            old_status=event.old_status,
+            new_status=event.new_status,
+            event_at=event.event_at,
+            source="manual",
+            notes="Duplicate interview event for testing"
+        )
+    )
+
+    db.commit()
+
+    after = client.get(
+        "/api/v1/analytics/resumes"
+    ).json()
+
+    assert before == after
+
+def test_resume_performance_empty_data(client, db):
+
+    # Remove history from the isolated test database.
+    db.execute(delete(ApplicationEvent))
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/resumes"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_applications"] == 50
+
+    for group in data["groups"]:
+
+        assert group["responded_applications"] == 0
+        assert group["interviewed_applications"] == 0
+        assert group["offered_applications"] == 0
+        assert group["accepted_applications"] == 0
+
+        assert group["response_rate"] == 0.0
+        assert group["interview_rate"] == 0.0
+        assert group["offer_rate"] == 0.0
+        assert group["acceptance_rate"] == 0.0
+
+    # Remove remaining application records.
+    db.execute(delete(FollowUp))
+    db.execute(delete(Application))
+    db.commit()
+
+    response = client.get(
+        "/api/v1/analytics/resumes"
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "group_by": "resume",
+        "total_applications": 0,
+        "groups": []
+    }
