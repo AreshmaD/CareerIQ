@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import APP_NAME, APP_VERSION, APP_ENV
-from app.routers import jobs, applications, companies
+from app.routers import jobs, applications, companies, follow_ups
 
 
 app = FastAPI(
@@ -42,6 +42,11 @@ app.include_router(
     prefix="/api/v1"
 )
 
+app.include_router(
+    follow_ups.router,
+    prefix="/api/v1"
+)
+
 @app.get("/")
 def root():
 
@@ -57,3 +62,4 @@ def root():
 def health_check():
 
     return {"status": "healthy"}
+
