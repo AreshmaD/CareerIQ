@@ -56,6 +56,10 @@ class OllamaClient:
             "keep_alive": "5m",
         }
 
+        # Reduce unnecessary reasoning for structured extraction.
+        if self.config.model == "gpt-oss:20b":
+            payload["think"] = "low"
+
         timeout = httpx.Timeout(
             self.config.read_timeout,
             connect=self.config.connect_timeout,
@@ -124,6 +128,20 @@ class OllamaClient:
                 data.get("done") is not True
                 or data.get("done_reason") != "stop"
             ):
+                logger.warning(
+                    "Incomplete Ollama response: "
+                    "model=%s, done=%s, done_reason=%s, "
+                    "prompt_eval_count=%s, eval_count=%s, "
+                    "num_ctx=%s, num_predict=%s",
+                    self.config.model,
+                    data.get("done"),
+                    data.get("done_reason"),
+                    data.get("prompt_eval_count"),
+                    data.get("eval_count"),
+                    self.config.num_ctx,
+                    self.config.num_predict,
+                )
+
                 raise OllamaError(
                     "incomplete_response",
                     "Model generation did not finish normally.",
