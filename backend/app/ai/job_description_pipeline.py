@@ -15,6 +15,10 @@ from app.ai.job_description_validation import (
     verify_job_description,
 )
 
+from app.ai.job_skill_group_repair import (
+    repair_split_skill_groups,
+)
+
 from app.services.job_description_preprocessing import (
     PreparedJobDescription,
     SourceFormat,
@@ -22,7 +26,7 @@ from app.services.job_description_preprocessing import (
 )
 
 
-JOB_DESCRIPTION_PIPELINE_VERSION = "1.0"
+JOB_DESCRIPTION_PIPELINE_VERSION = "1.1"
 
 
 @dataclass(frozen=True)
@@ -39,7 +43,9 @@ class JobDescriptionAnalysisResult:
     )
 
     @property
-    def verified_profile(self) -> JobDescriptionProfile:
+    def verified_profile(
+        self,
+    ) -> JobDescriptionProfile:
 
         return self.verification.profile
 
@@ -54,7 +60,9 @@ class JobDescriptionAnalysisResult:
     @property
     def eligible_for_matching(self) -> bool:
 
-        return self.verification.eligible_for_matching
+        return (
+            self.verification.eligible_for_matching
+        )
 
 
 def analyze_prepared_job_description(
@@ -62,21 +70,24 @@ def analyze_prepared_job_description(
     client: OllamaClient | None = None,
 ) -> JobDescriptionAnalysisResult:
 
-    # Perform one structured AI inference.
-
-    raw_profile = parse_prepared_job_description(
-        prepared,
-        client=client,
+    raw_profile = (
+        parse_prepared_job_description(
+            prepared,
+            client=client,
+        )
     )
-
-    # Run the complete deterministic verifier.
-    # Automatic matching remains disabled
-    # until broader evaluation is complete.
 
     verification = verify_job_description(
         raw_profile,
         prepared,
         matching_enabled=False,
+    )
+
+    # Reconstruct safely supported split groups.
+
+    verification = repair_split_skill_groups(
+        verification,
+        prepared,
     )
 
     return JobDescriptionAnalysisResult(
