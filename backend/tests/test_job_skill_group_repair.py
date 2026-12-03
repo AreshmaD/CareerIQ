@@ -155,7 +155,7 @@ def test_split_group_is_reconstructed(
 
     assert not result.eligible_for_matching
 
-    assert result.pipeline_version == "1.2"
+    assert result.pipeline_version == "1.4"
 
 
 # ==================================================

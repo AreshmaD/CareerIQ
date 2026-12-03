@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.ai.ollama_client import OllamaClient
 
@@ -13,6 +13,14 @@ from app.ai.job_description_parser import (
 from app.ai.job_description_validation import (
     FinalJobDescriptionVerificationResult,
     verify_job_description,
+)
+
+from app.ai.job_metadata_normalization import (
+    normalize_metadata_nulls,
+)
+
+from app.ai.job_evidence_recovery import (
+    recover_skill_evidence,
 )
 
 from app.ai.job_skill_group_repair import (
@@ -30,7 +38,7 @@ from app.services.job_description_preprocessing import (
 )
 
 
-JOB_DESCRIPTION_PIPELINE_VERSION = "1.2"
+JOB_DESCRIPTION_PIPELINE_VERSION = "1.4"
 
 
 @dataclass(frozen=True)
@@ -81,22 +89,55 @@ def analyze_prepared_job_description(
         )
     )
 
-    # Stage 1: Existing deterministic verification.
+    # Stage 1: Normalize explicit null placeholders.
+
+    normalized_profile, normalization_repairs = (
+        normalize_metadata_nulls(raw_profile)
+    )
+
+    # Stage 2: Recover narrowly supported
+    # malformed evidence quotations.
+
+    recovered_profile, evidence_repairs = (
+        recover_skill_evidence(
+            normalized_profile,
+            prepared,
+        )
+    )
+
+    # Stage 3: Run the existing strict verification.
 
     verification = verify_job_description(
-        raw_profile,
+        recovered_profile,
         prepared,
         matching_enabled=False,
     )
 
-    # Stage 2: Reconstruct split skill groups.
+    # Preserve the complete repair history.
+
+    preprocessing_repairs = (
+        normalization_repairs
+        + evidence_repairs
+    )
+
+    if preprocessing_repairs:
+
+        verification = replace(
+            verification,
+            repairs=(
+                preprocessing_repairs
+                + verification.repairs
+            ),
+        )
+
+    # Stage 4: Reconstruct split skill groups.
 
     verification = repair_split_skill_groups(
         verification,
         prepared,
     )
 
-    # Stage 3: Remove redundant experience records.
+    # Stage 5: Deduplicate experience requirements.
 
     verification = deduplicate_technical_experience(
         verification,
