@@ -353,3 +353,105 @@ def test_quoted_evidence_does_not_validate_wrong_claim():
         "claim_not_supported"
     )
 
+PROJECT_SOURCE = """
+Taylor Example
+Software Developer
+
+TECHNICAL SKILLS
+C++, C#, .NET, JavaScript, SQL
+
+PROJECTS
+Shipment Monitoring Service
+Developed a C#/.NET service.
+Created a C++ utility for testing.
+"""
+
+
+def make_project_profile(description):
+
+    data = make_profile(
+        skills=[]
+    ).model_dump()
+
+    data["projects"] = [
+        {
+            "name": "Shipment Monitoring Service",
+
+            "description": description,
+
+            "technologies": [
+                "C#",
+                ".NET",
+                "C++",
+            ],
+
+            "highlights": [
+                "Created a C++ utility for testing."
+            ],
+
+            "url": None,
+
+            "evidence": [
+                "Shipment Monitoring Service",
+                "Developed a C#/.NET service.",
+                "Created a C++ utility for testing.",
+            ],
+        }
+    ]
+
+    return ResumeProfile.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Developed a C#/.NET service.",
+        None,
+    ],
+)
+def test_grounded_project_is_retained(description):
+
+    profile = make_project_profile(
+        description
+    )
+
+    result = verify_resume_profile(
+        profile,
+        PROJECT_SOURCE,
+    )
+
+    assert result.status == "ok"
+
+    assert len(result.profile.projects) == 1
+
+    assert result.retained_items == 1
+
+    assert result.eligible_for_matching is True
+
+    assert result.issues == ()
+
+
+def test_paraphrased_project_is_rejected():
+
+    profile = make_project_profile(
+        "Developed a C#/.NET service and "
+        "created a C++ utility for testing."
+    )
+
+    result = verify_resume_profile(
+        profile,
+        PROJECT_SOURCE,
+    )
+
+    assert result.profile.projects == []
+
+    assert result.status == "review_required"
+
+    assert result.eligible_for_matching is False
+
+    assert any(
+        issue.path == "projects[0].description"
+        and issue.code == "claim_not_supported"
+        for issue in result.issues
+    )
+    

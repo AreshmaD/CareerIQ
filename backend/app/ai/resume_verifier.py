@@ -12,9 +12,13 @@ from app.ai.resume_schemas import (
     ResumeProfile,
     SourcedText,
 )
+from app.ai.resume_grounding import (
+    GroundingRepair,
+    repair_project_record,
+)
 
 
-VERIFICATION_VERSION = "1.1"
+VERIFICATION_VERSION = "1.3"
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,7 @@ class VerificationResult:
     checked_items: int
     retained_items: int
     issues: tuple[VerificationIssue, ...]
+    repairs: tuple[GroundingRepair, ...] = ()
 
     @property
     def status(self) -> Literal[
@@ -291,6 +296,8 @@ def verify_resume_profile(
 
     issues = []
 
+    repairs = []
+
     checked_items = 0
     retained_items = 0
 
@@ -417,9 +424,14 @@ def verify_resume_profile(
 
             retained_items += 1
 
-        filtered[field] = accepted
+        filtered[field] = accepted 
 
     # 5. Verify grouped professional records.
+
+    verified_skills = {
+        item["value"]
+        for item in filtered["skills"]
+    }
 
     for field in (
         "work_experience",
@@ -434,13 +446,32 @@ def verify_resume_profile(
         ):
             checked_items += 1
 
+            path = f"{field}[{index}]"
+
+            record_repairs = ()
+
+            if field == "projects":
+
+                record, record_repairs = (
+                    repair_project_record(
+                        project=record,
+                        source_text=source_text,
+                        verified_skills=verified_skills,
+                        path=path,
+                        normalize=normalize_for_matching,
+                        evidence_exists=evidence_exists,
+                        claim_exists=claim_exists,
+                    )
+                )
+
             failures = verify_grouped_record(
                 record,
                 source_text,
-                f"{field}[{index}]",
+                path,
             )
 
             if failures:
+
                 issues.extend(failures)
 
                 continue
@@ -449,10 +480,13 @@ def verify_resume_profile(
                 record.model_dump()
             )
 
+            repairs.extend(
+                record_repairs
+            )
+
             retained_items += 1
 
         filtered[field] = accepted
-
     # 6. Flag profiles without supported items.
 
     if retained_items == 0:
@@ -478,6 +512,7 @@ def verify_resume_profile(
         checked_items=checked_items,
         retained_items=retained_items,
         issues=tuple(issues),
+        repairs=tuple(repairs),
     )
 
 

@@ -16,6 +16,10 @@ from app.services.resume_files import (
     validate_filename,
 )
 
+from app.ai.resume_schemas import (
+    ResumeProfile as AIResumeProfile,
+)
+
 
 class ResumeCreate(BaseModel):
     """Internal metadata used to create a resume record."""
@@ -159,3 +163,74 @@ class ResumeExtractionRead(BaseModel):
             )
 
         return value.astimezone(timezone.utc)
+
+class VerificationIssueRead(BaseModel):
+    path: str
+    code: str
+    message: str
+
+
+class VerificationReportRead(BaseModel):
+
+    checked_items: int = Field(ge=0)
+
+    retained_items: int = Field(ge=0)
+
+    excluded_items: int = Field(ge=0)
+
+    retention_rate: float = Field(
+        ge=0,
+        le=1,
+    )
+
+    issues: list[VerificationIssueRead]
+
+    repairs: list[VerificationIssueRead] = Field(
+        default_factory=list,
+    )
+
+class ResumeProfileRead(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+    id: int
+
+    extraction_id: int
+
+    model_name: str
+
+    schema_version: str
+
+    prompt_version: str
+
+    verification_version: str
+
+    profile_json: AIResumeProfile
+
+    verification_json: VerificationReportRead
+
+    verification_status: Literal[
+        "ok",
+        "review_required",
+    ]
+
+    eligible_for_matching: bool
+
+    parsed_at: datetime
+
+    @field_validator("parsed_at")
+    @classmethod
+    def normalize_timestamp(
+        cls,
+        value: datetime,
+    ) -> datetime:
+
+        if value.tzinfo is None:
+            return value.replace(
+                tzinfo=timezone.utc
+            )
+
+        return value.astimezone(
+            timezone.utc
+        )
