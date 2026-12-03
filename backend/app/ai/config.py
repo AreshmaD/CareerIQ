@@ -39,3 +39,10 @@ class OllamaConfig:
             raise ValueError(
                 "Unsupported local Ollama model."
             )
+
+def get_job_description_config() -> OllamaConfig:
+    return OllamaConfig(
+        num_ctx=32768,
+        num_predict=8192,
+        read_timeout=300.0,
+    )

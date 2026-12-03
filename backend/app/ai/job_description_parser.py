@@ -1,7 +1,6 @@
 import json
 
-from app.ai.config import OllamaConfig
-
+from app.ai.config import get_job_description_config
 from app.ai.ollama_client import OllamaClient
 
 from app.ai.job_description_schemas import (
@@ -24,11 +23,7 @@ CONTEXT_SAFETY_MARGIN = 1024
 
 class JobDescriptionParsingError(ValueError):
 
-    def __init__(
-        self,
-        code: str,
-        message: str,
-    ):
+    def __init__(self, code: str, message: str):
         self.code = code
         super().__init__(message)
 
@@ -55,9 +50,7 @@ def estimate_input_budget(
         separators=(",", ":"),
     )
 
-    return len(
-        serialized.encode("utf-8")
-    )
+    return len(serialized.encode("utf-8"))
 
 
 def validate_context_budget(
@@ -81,10 +74,8 @@ def validate_context_budget(
     ):
         raise JobDescriptionParsingError(
             "context_budget_exceeded",
-            (
-                "Job description exceeds the "
-                "conservative model context budget."
-            ),
+            "Job description exceeds the conservative "
+            "model context budget.",
         )
 
 
@@ -107,15 +98,13 @@ def validate_profile_content(
     if not has_content:
         raise JobDescriptionParsingError(
             "empty_extracted_profile",
-            (
-                "The model returned an entirely empty "
-                "job description profile."
-            ),
+            "The model returned an entirely empty "
+            "job description profile.",
         )
 
 
 # ==================================================
-# 3. PARSE A PREPARED JOB DESCRIPTION
+# 3. PARSE PREPARED JOB DESCRIPTION
 # ==================================================
 
 
@@ -132,11 +121,7 @@ def parse_prepared_job_description(
 
     if client is None:
         client = OllamaClient(
-            config=OllamaConfig(
-                num_ctx=32768,
-                num_predict=8192,
-                read_timeout=300.0,
-            )
+            config=get_job_description_config()
         )
 
     messages = build_job_description_messages(
@@ -159,7 +144,7 @@ def parse_prepared_job_description(
 
 
 # ==================================================
-# 4. END-TO-END PREPROCESSING AND EXTRACTION
+# 4. END-TO-END EXTRACTION
 # ==================================================
 
 
