@@ -14,7 +14,7 @@ from app.ai.resume_schemas import (
 )
 
 
-VERIFICATION_VERSION = "1.0"
+VERIFICATION_VERSION = "1.1"
 
 
 @dataclass(frozen=True)
@@ -83,16 +83,36 @@ def evidence_exists(
     source_text: str,
 ) -> bool:
 
-    quote = normalize_for_matching(
-        evidence
+    quote = normalize_for_matching(evidence)
+
+    source = normalize_for_matching(source_text)
+
+    if not quote:
+        return False
+
+    # First, attempt the original exact match.
+    if quote in source:
+        return True
+
+    # Handle quotation wrappers added by the LLM.
+    quote_pairs = (
+        ('"', '"'),
+        ('“', '”'),
     )
 
-    source = normalize_for_matching(
-        source_text
-    )
+    for opening, closing in quote_pairs:
 
-    return bool(quote) and quote in source
+        if (
+            len(quote) >= 2
+            and quote.startswith(opening)
+            and quote.endswith(closing)
+        ):
+            unwrapped = quote[1:-1].strip()
 
+            if unwrapped and unwrapped in source:
+                return True
+
+    return False
 
 def claim_exists(
     value: str,

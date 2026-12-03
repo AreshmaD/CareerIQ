@@ -6,6 +6,7 @@ from app.ai.resume_schemas import ResumeProfile
 
 from app.ai.resume_verifier import (
     claim_exists,
+    evidence_exists,
     verify_resume_profile,
     parse_and_verify_resume,
 )
@@ -284,4 +285,71 @@ def test_parse_and_verify_pipeline(monkeypatch):
     assert result.retained_items == 2
 
     assert result.status == "review_required"
+
+@pytest.mark.parametrize(
+    "skill",
+    [
+        "Python",
+        "SQL",
+        "Tableau",
+        "Power BI",
+        "Pandas",
+        "C++",
+        "C#",
+        ".NET",
+    ],
+)
+def test_quoted_skill_evidence(skill):
+
+    source = (
+        "Technical Skills: Python, SQL, Tableau, "
+        "Power BI, Pandas, C++, C#, .NET"
+    )
+
+    evidence = f'"{skill}"'
+
+    assert evidence_exists(
+        evidence,
+        source,
+    ) is True
+
+    assert claim_exists(
+        skill,
+        evidence,
+    ) is True
+
+def test_curly_quoted_evidence():
+
+    assert evidence_exists(
+        "“Python”",
+        "Technical Skills: Python, SQL",
+    ) is True
+
+def test_quoted_fabricated_evidence_is_rejected():
+
+    assert evidence_exists(
+        '"AWS Certified Solutions Architect"',
+        "Technical Skills: Python, SQL",
+    ) is False
+
+def test_quoted_evidence_does_not_validate_wrong_claim():
+
+    profile = make_profile(["AWS"])
+
+    profile.skills[0].evidence = '"Python"'
+
+    result = verify_resume_profile(
+        profile,
+        SOURCE_TEXT,
+    )
+
+    assert result.profile.skills == []
+
+    assert result.retained_items == 0
+
+    assert result.status == "review_required"
+
+    assert result.issues[0].code == (
+        "claim_not_supported"
+    )
 
