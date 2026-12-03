@@ -239,7 +239,7 @@ def build_verification_report(
 # ==================================================
 
 
-def analyze_and_save_job_profile(
+def _analyze_and_save_job_profile_unlocked(
     db: Session,
     job_id: int,
     force: bool = False,
@@ -468,3 +468,48 @@ def analyze_and_save_job_profile(
     db.refresh(record)
 
     return record
+
+def analyze_and_save_job_profile(
+    db: Session,
+    job_id: int,
+    force: bool = False,
+    client: OllamaClient | None = None,
+) -> JobDescriptionProfileRecord:
+
+    from app.services.job_profile_locks import (
+        job_profile_lock,
+    )
+
+    # Reject sessions containing unrelated
+    # pending database changes.
+
+    if db.new or db.dirty or db.deleted:
+
+        raise JobProfileStateError(
+            "pending_session_changes",
+            "Job profile analysis requires "
+            "a dedicated database session.",
+        )
+
+    engine = db.get_bind(
+        mapper=Job
+    ).engine
+
+    # Release any existing read transaction
+    # before waiting for the job-specific lock.
+    #
+    # This service requires a dedicated session.
+
+    db.rollback()
+
+    with job_profile_lock(engine, job_id):
+
+        # The existing service checks the cache again
+        # after this request acquires the lock.
+
+        return _analyze_and_save_job_profile_unlocked(
+            db=db,
+            job_id=job_id,
+            force=force,
+            client=client,
+        )
