@@ -19,6 +19,10 @@ from app.ai.job_skill_group_repair import (
     repair_split_skill_groups,
 )
 
+from app.ai.job_qualification_deduplication import (
+    deduplicate_technical_experience,
+)
+
 from app.services.job_description_preprocessing import (
     PreparedJobDescription,
     SourceFormat,
@@ -26,7 +30,7 @@ from app.services.job_description_preprocessing import (
 )
 
 
-JOB_DESCRIPTION_PIPELINE_VERSION = "1.1"
+JOB_DESCRIPTION_PIPELINE_VERSION = "1.2"
 
 
 @dataclass(frozen=True)
@@ -77,15 +81,24 @@ def analyze_prepared_job_description(
         )
     )
 
+    # Stage 1: Existing deterministic verification.
+
     verification = verify_job_description(
         raw_profile,
         prepared,
         matching_enabled=False,
     )
 
-    # Reconstruct safely supported split groups.
+    # Stage 2: Reconstruct split skill groups.
 
     verification = repair_split_skill_groups(
+        verification,
+        prepared,
+    )
+
+    # Stage 3: Remove redundant experience records.
+
+    verification = deduplicate_technical_experience(
         verification,
         prepared,
     )
