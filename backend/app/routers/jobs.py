@@ -11,7 +11,9 @@ from app.database import get_db
 from app.schemas.job import JobResponse, JobCreate
 from app.services import catalog_service
 from app.repositories import job_repository
-
+from app.routers.job_profiles import (
+    router as job_profiles_router,
+)
 
 router = APIRouter(
     prefix="/jobs",
@@ -87,3 +89,5 @@ def create_job(
             status_code=409,
             detail=str(exc)
         ) from exc
+
+router.include_router(job_profiles_router)
