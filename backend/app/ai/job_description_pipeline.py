@@ -25,6 +25,7 @@ from app.ai.job_evidence_recovery import (
 
 from app.ai.job_skill_group_repair import (
     repair_split_skill_groups,
+    flag_incomplete_singleton_groups,
 )
 
 from app.ai.job_qualification_deduplication import (
@@ -38,7 +39,7 @@ from app.services.job_description_preprocessing import (
 )
 
 
-JOB_DESCRIPTION_PIPELINE_VERSION = "1.4"
+JOB_DESCRIPTION_PIPELINE_VERSION = "1.5"
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,11 @@ def analyze_prepared_job_description(
     # Stage 4: Reconstruct split skill groups.
 
     verification = repair_split_skill_groups(
+        verification,
+        prepared,
+    )
+
+    verification = flag_incomplete_singleton_groups(
         verification,
         prepared,
     )

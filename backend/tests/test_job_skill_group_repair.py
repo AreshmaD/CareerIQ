@@ -155,7 +155,7 @@ def test_split_group_is_reconstructed(
 
     assert not result.eligible_for_matching
 
-    assert result.pipeline_version == "1.4"
+    assert result.pipeline_version == "1.5"
 
 
 # ==================================================
@@ -326,4 +326,74 @@ def test_correct_group_is_preserved(
         == "split_skill_group_reconstructed"
 
         for repair in result.verification.repairs
+    )
+
+@pytest.mark.parametrize(
+    "connector",
+    ["and", "or"],
+)
+def test_incomplete_singleton_requires_review(
+    monkeypatch,
+    connector,
+):
+
+    evidence = (
+        f"Experience with Java {connector} PostgreSQL."
+    )
+
+    result = analyze(
+        monkeypatch,
+        make_source(evidence),
+        [
+            make_skill(
+                "Java",
+                evidence,
+            )
+        ],
+    )
+
+    assert result.requires_review
+
+    assert not (
+        result.verification.passes_verification_gate
+    )
+
+    assert not result.eligible_for_matching
+
+    assert any(
+        issue.code == "incomplete_skill_group"
+        for issue in result.verification.issues
+    )
+
+    # Do not automatically invent missing skills.
+    assert (
+        result.verified_profile.skill_requirements[0].skills
+        == ["Java"]
+    )
+
+
+def test_complete_singleton_passes(
+    monkeypatch,
+):
+
+    evidence = "Experience with Java."
+
+    result = analyze(
+        monkeypatch,
+        make_source(evidence),
+        [
+            make_skill(
+                "Java",
+                evidence,
+            )
+        ],
+    )
+
+    assert not result.requires_review
+
+    assert result.verification.passes_verification_gate
+
+    assert not any(
+        issue.code == "incomplete_skill_group"
+        for issue in result.verification.issues
     )

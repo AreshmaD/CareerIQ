@@ -326,3 +326,92 @@ def repair_split_skill_groups(
         repairs=tuple(repairs),
         issues=tuple(issues),
     )
+
+def flag_incomplete_singleton_groups(
+    result: FinalJobDescriptionVerificationResult,
+    prepared: PreparedJobDescription,
+) -> FinalJobDescriptionVerificationResult:
+
+    issues = list(result.issues)
+
+    for index, requirement in enumerate(
+        result.profile.skill_requirements
+    ):
+
+        # Only examine singleton skill groups.
+        if (
+            len(requirement.skills) != 1
+            or requirement.relationship != "single"
+        ):
+            continue
+
+        skill = normalize_for_matching(
+            requirement.skills[0]
+        )
+
+        for evidence in requirement.evidence:
+
+            # Require a complete, unique qualification line.
+            if not has_unique_qualification_line(
+                evidence,
+                prepared,
+            ):
+                continue
+
+            text = normalize_line(evidence)
+
+            match = re.fullmatch(
+                r"(?:experience with|knowledge of|"
+                r"familiarity with|proficiency in|"
+                r"skills in)\s+(.+)",
+                text,
+            )
+
+            if match is None:
+                continue
+
+            body = match.group(1).removesuffix(".").strip()
+
+            # Preserve a complete compound skill label.
+            if body == skill:
+                continue
+
+            parts = re.split(
+                r"\s+(?:and|or)\s+",
+                body,
+            )
+
+            # Detect simple two-part requirements where
+            # only one part was extracted.
+            if (
+                len(parts) != 2
+                or skill not in parts
+                or len(set(parts)) != 2
+            ):
+                continue
+
+            notice = VerificationNotice(
+                path=f"verified.skill_requirements[{index}]",
+
+                code="incomplete_skill_group",
+
+                message=(
+                    "The source qualification contains "
+                    "multiple connected requirements, "
+                    "but only one was extracted. "
+                    "Human review is required."
+                ),
+            )
+
+            if notice not in issues:
+                issues.append(notice)
+
+            break
+
+    if tuple(issues) == result.issues:
+        return result
+
+    return replace(
+        result,
+        issues=tuple(issues),
+    )

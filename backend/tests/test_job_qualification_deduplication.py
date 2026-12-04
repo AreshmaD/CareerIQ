@@ -444,5 +444,5 @@ def test_pipeline_version_updated():
 
     assert (
         pipeline.JOB_DESCRIPTION_PIPELINE_VERSION
-        == "1.4"
+        == "1.5"
     )
