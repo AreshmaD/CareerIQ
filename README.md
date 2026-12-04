@@ -440,6 +440,20 @@ The planned AI intelligence layer will support:
 
 AI-generated recommendations will remain separate from deterministic database operations and factual analytics.
 
+### Job Description Prompt Optimization
+
+Conducted a controlled comparison of three prompt strategies using the same local GPT-OSS 20B model, structured output schema, inference configuration, and synthetic job description.
+
+- Detailed prompt with JSON input returned an empty structured profile.
+- Minimal prompt with JSON input recovered all 10 expected technical skills and all four job responsibilities.
+- Minimal prompt with plain-text input achieved equivalent skill coverage.
+
+Selected the minimal JSON-based approach to preserve section metadata for downstream verification.
+
+Although extraction completeness improved, the model still produced errors in skill relationships, education equivalence, and qualification classification. These findings motivated a deterministic semantic verification layer rather than additional prompt complexity.
+
+Results are based on a single controlled job description and do not establish general extraction accuracy.
+
 ## Author
 
 **Reshma Dangol**
