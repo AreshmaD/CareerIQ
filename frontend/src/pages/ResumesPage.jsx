@@ -13,6 +13,11 @@ import {
   getResumeReadiness,
 } from "../api/resumeManagement";
 
+import {
+  ResumeUpload,
+  ResumeProcessingActions,
+} from "../components/resumes/ResumeWorkflow";
+
 import "./ResumesPage.css";
 
 
@@ -24,6 +29,10 @@ const STATUS_LABELS = {
   blocked: "Blocked",
 };
 
+
+// ================================================
+// UTILITY FUNCTIONS
+// ================================================
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes)) {
@@ -64,6 +73,13 @@ function getErrorMessage(error) {
     return detail;
   }
 
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => item.msg)
+      .filter(Boolean)
+      .join("; ");
+  }
+
   return (
     detail?.message ||
     error?.message ||
@@ -71,6 +87,10 @@ function getErrorMessage(error) {
   );
 }
 
+
+// ================================================
+// RESUME CARD
+// ================================================
 
 function ResumeCard({
   resume,
@@ -92,6 +112,8 @@ function ResumeCard({
         isActive ? "resume-card-active" : ""
       }`}
     >
+      {/* Resume document information */}
+
       <div className="resume-card-header">
         <div className="resume-file-icon">
           {resume.extension
@@ -117,6 +139,8 @@ function ResumeCard({
           </span>
         )}
       </div>
+
+      {/* Resume metadata and profile readiness */}
 
       <div className="resume-card-details">
         <div>
@@ -150,6 +174,14 @@ function ResumeCard({
         </div>
       </div>
 
+      {/* Text extraction and AI analysis */}
+
+      <ResumeProcessingActions
+        resumeId={resume.id}
+      />
+
+      {/* Active resume selection */}
+
       <div className="resume-card-actions">
         <button
           type="button"
@@ -159,13 +191,19 @@ function ResumeCard({
           }
           onClick={() => onSelect(resume.id)}
         >
-          {isActive ? "Active resume" : "Set active"}
+          {isActive
+            ? "Active resume"
+            : "Set active"}
         </button>
       </div>
     </article>
   );
 }
 
+
+// ================================================
+// MAIN RESUME MANAGEMENT PAGE
+// ================================================
 
 export default function ResumesPage() {
   const queryClient = useQueryClient();
@@ -197,6 +235,7 @@ export default function ResumesPage() {
         "resume-readiness",
         resume.id,
       ],
+
       queryFn: () =>
         getResumeReadiness(resume.id),
     })),
@@ -244,6 +283,8 @@ export default function ResumesPage() {
     },
   });
 
+  // 6. Prevent conflicting selection operations.
+
   const selectionDisabled =
     selectMutation.isPending ||
     clearMutation.isPending ||
@@ -254,15 +295,21 @@ export default function ResumesPage() {
     selectMutation.error ||
     clearMutation.error;
 
+  // 7. Selection event handlers.
+
   function handleSelect(resumeId) {
     clearMutation.reset();
+
     selectMutation.mutate(resumeId);
   }
 
   function handleClear() {
     selectMutation.reset();
+
     clearMutation.mutate();
   }
+
+  // 8. Calculate profile statistics.
 
   const verifiedCount = readinessQueries.filter(
     (query) =>
@@ -276,8 +323,37 @@ export default function ResumesPage() {
       query.data?.status === "review_required"
   ).length;
 
+  // 9. Refresh resume documents and profile statuses.
+
+  function handleRefresh() {
+    resumesQuery.refetch();
+
+    activeResumeQuery.refetch();
+
+    queryClient.invalidateQueries({
+      queryKey: ["resume-readiness"],
+    });
+
+    queryClient.invalidateQueries({
+      queryKey: ["resume-extraction"],
+    });
+
+    queryClient.invalidateQueries({
+      queryKey: ["resume-profile"],
+    });
+
+    queryClient.invalidateQueries({
+      queryKey: ["matching-readiness"],
+    });
+  }
+
   return (
     <main className="resumes-page">
+
+      {/* ========================================
+          PAGE HEADER
+      ======================================== */}
+
       <header className="resumes-page-header">
         <div>
           <p className="resume-eyebrow">
@@ -292,6 +368,18 @@ export default function ResumesPage() {
           </p>
         </div>
       </header>
+
+
+      {/* ========================================
+          RESUME UPLOAD
+      ======================================== */}
+
+      <ResumeUpload />
+
+
+      {/* ========================================
+          SUMMARY STATISTICS
+      ======================================== */}
 
       <section className="resume-summary-grid">
         <div className="resume-summary-card">
@@ -343,6 +431,11 @@ export default function ResumesPage() {
         </div>
       </section>
 
+
+      {/* ========================================
+          ACTIVE RESUME SELECTION
+      ======================================== */}
+
       <section className="resume-selection-panel">
         <div>
           <h2>Active resume selection</h2>
@@ -368,17 +461,35 @@ export default function ResumesPage() {
         </button>
       </section>
 
+
+      {/* ========================================
+          ERROR MESSAGES
+      ======================================== */}
+
       {activeResumeQuery.isError && (
-        <div className="resume-alert" role="alert">
-          {getErrorMessage(activeResumeQuery.error)}
+        <div
+          className="resume-alert"
+          role="alert"
+        >
+          {getErrorMessage(
+            activeResumeQuery.error
+          )}
         </div>
       )}
 
       {mutationError && (
-        <div className="resume-alert" role="alert">
+        <div
+          className="resume-alert"
+          role="alert"
+        >
           {getErrorMessage(mutationError)}
         </div>
       )}
+
+
+      {/* ========================================
+          UPLOADED RESUMES
+      ======================================== */}
 
       <section>
         <div className="resume-section-heading">
@@ -387,18 +498,21 @@ export default function ResumesPage() {
           <button
             type="button"
             className="resume-button resume-button-secondary"
-            onClick={() => {
-              resumesQuery.refetch();
-              activeResumeQuery.refetch();
-
-              queryClient.invalidateQueries({
-                queryKey: ["resume-readiness"],
-              });
-            }}
+            disabled={
+              resumesQuery.isFetching ||
+              activeResumeQuery.isFetching
+            }
+            onClick={handleRefresh}
           >
-            Refresh
+            {resumesQuery.isFetching ||
+            activeResumeQuery.isFetching
+              ? "Refreshing..."
+              : "Refresh"}
           </button>
         </div>
+
+
+        {/* Loading state */}
 
         {resumesQuery.isPending && (
           <div className="resume-empty-state">
@@ -406,11 +520,22 @@ export default function ResumesPage() {
           </div>
         )}
 
+
+        {/* Error state */}
+
         {resumesQuery.isError && (
-          <div className="resume-alert" role="alert">
-            {getErrorMessage(resumesQuery.error)}
+          <div
+            className="resume-alert"
+            role="alert"
+          >
+            {getErrorMessage(
+              resumesQuery.error
+            )}
           </div>
         )}
+
+
+        {/* Empty state */}
 
         {resumesQuery.isSuccess &&
           resumes.length === 0 && (
@@ -418,16 +543,21 @@ export default function ResumesPage() {
               <h3>No resumes uploaded</h3>
 
               <p>
-                Upload your first resume to create
-                a professional profile.
+                Upload your first PDF or DOCX
+                resume using the upload section
+                above.
               </p>
 
               <span>
-                Upload functionality is coming
-                in the next development step.
+                Once uploaded, you can extract
+                its text and generate an AI
+                professional profile.
               </span>
             </div>
           )}
+
+
+        {/* Resume cards */}
 
         {resumesQuery.isSuccess &&
           resumes.length > 0 && (
@@ -452,11 +582,17 @@ export default function ResumesPage() {
           )}
       </section>
 
+
+      {/* ========================================
+          SAFETY INFORMATION
+      ======================================== */}
+
       <p className="resume-safety-note">
         Selecting a resume does not automatically
         authorize AI job matching. Profiles must
         satisfy verification requirements first.
       </p>
+
     </main>
   );
 }
