@@ -1,5 +1,8 @@
 import api from "./client";
 
+
+// Retrieve uploaded resumes.
+
 export async function getResumes() {
   const response = await api.get("/resumes/");
 
@@ -16,6 +19,9 @@ export async function getResumes() {
   return resumes;
 }
 
+
+// Retrieve active resume selection.
+
 export async function getActiveResume() {
   const response = await api.get(
     "/profiles/active-resume"
@@ -23,6 +29,9 @@ export async function getActiveResume() {
 
   return response.data;
 }
+
+
+// Select active resume.
 
 export async function setActiveResume(resumeId) {
   const response = await api.put(
@@ -33,6 +42,9 @@ export async function setActiveResume(resumeId) {
   return response.data;
 }
 
+
+// Clear active resume selection.
+
 export async function clearActiveResume() {
   const response = await api.delete(
     "/profiles/active-resume"
@@ -40,6 +52,9 @@ export async function clearActiveResume() {
 
   return response.data;
 }
+
+
+// Retrieve resume readiness.
 
 export async function getResumeReadiness(resumeId) {
   const response = await api.get(
@@ -50,7 +65,7 @@ export async function getResumeReadiness(resumeId) {
 }
 
 
-// Upload a resume document.
+// Upload resume document.
 
 export async function uploadResume(file) {
   const formData = new FormData();
@@ -58,7 +73,7 @@ export async function uploadResume(file) {
   formData.append("file", file);
 
   const response = await api.post(
-    "/resumes/upload",
+    "/resumes/",
     formData,
     {
       timeout: 60000,
@@ -69,7 +84,7 @@ export async function uploadResume(file) {
 }
 
 
-// Extract text from the uploaded document.
+// Extract resume text.
 
 export async function extractResume(resumeId) {
   const response = await api.post(
@@ -84,7 +99,7 @@ export async function extractResume(resumeId) {
 }
 
 
-// Generate a structured AI profile.
+// Analyze resume using AI.
 
 export async function analyzeResume(resumeId) {
   const response = await api.post(
@@ -97,6 +112,9 @@ export async function analyzeResume(resumeId) {
 
   return response.data;
 }
+
+
+// Retrieve saved structured resume profile.
 
 export async function getResumeProfile(resumeId) {
   const response = await api.get(
