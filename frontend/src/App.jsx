@@ -14,6 +14,7 @@ import Applications from "./pages/Applications";
 import ApplicationDetails from "./pages/ApplicationDetails";
 import FollowUps from "./pages/FollowUps";
 import Analytics from "./pages/Analytics";
+import ResumesPage from "./pages/ResumesPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 
 import { navigation } from "./constants/navigation";
@@ -52,6 +53,11 @@ function App() {
             element={<Analytics />}
           />
 
+          <Route
+            path="/resumes"
+            element={<ResumesPage />}
+          />
+
           {navigation
             .filter(
               (item) =>
@@ -61,6 +67,7 @@ function App() {
                   "/applications",
                   "/follow-ups",
                   "/analytics",
+                  "/resumes",
                 ].includes(item.path)
             )
             .map((item) => (
