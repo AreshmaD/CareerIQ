@@ -20,6 +20,7 @@ import {
 
 import "./ResumesPage.css";
 
+import ResumeProfileView from "../components/resumes/ResumeProfileView";
 
 const STATUS_LABELS = {
   missing: "Not analyzed",
@@ -178,8 +179,13 @@ function ResumeCard({
 
       <ResumeProcessingActions
         resumeId={resume.id}
-      />
+        />
 
+        <ResumeProfileView
+        resumeId={resume.id}
+        readinessQuery={readinessQuery}
+        />
+        
       {/* Active resume selection */}
 
       <div className="resume-card-actions">

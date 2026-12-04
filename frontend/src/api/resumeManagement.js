@@ -97,3 +97,11 @@ export async function analyzeResume(resumeId) {
 
   return response.data;
 }
+
+export async function getResumeProfile(resumeId) {
+  const response = await api.get(
+    `/resumes/${resumeId}/profile`
+  );
+
+  return response.data;
+}

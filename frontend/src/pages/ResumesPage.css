@@ -426,3 +426,205 @@
     flex-direction: column;
   }
 }
+
+/* ================================================
+   STRUCTURED RESUME PROFILE
+================================================ */
+
+.resume-profile-view {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.resume-profile-view > button {
+  width: 100%;
+}
+
+.resume-profile-panel {
+  margin-top: 18px;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.resume-profile-panel h3 {
+  font-size: 16px;
+  color: #1e293b;
+  margin: 0 0 16px;
+}
+
+.profile-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile-section {
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.profile-section h4,
+.profile-verification h4 {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0 0 12px;
+}
+
+.profile-text-value {
+  display: block;
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+
+/* Technical skills */
+
+.profile-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.profile-skill {
+  padding: 5px 10px;
+  background: #e6f4f1;
+  color: #0f766e;
+  border: 1px solid #cce8e2;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+
+/* Structured experience, education and projects */
+
+.profile-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-record {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.profile-object {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-field {
+  min-width: 0;
+}
+
+.profile-field-label {
+  display: block;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.profile-value-list {
+  padding-left: 18px;
+  margin: 4px 0;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+
+/* Supporting evidence */
+
+.profile-evidence {
+  border-left: 3px solid #99d5ce;
+  border-radius: 4px;
+  background: #f0fdfa;
+  padding: 10px;
+}
+
+.profile-evidence summary {
+  font-size: 12px;
+  color: #0f766e;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-evidence-content {
+  margin-top: 12px;
+}
+
+
+/* Verification report */
+
+.profile-verification {
+  margin-top: 20px;
+}
+
+.profile-verified-message {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  border-radius: 7px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.profile-review-warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 7px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.profile-report-details {
+  margin-top: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.profile-report-details summary {
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-report-content {
+  margin-top: 15px;
+}
+
+.profile-verification .resume-safety-note {
+  margin-top: 12px;
+}
+
+.profile-empty-value,
+.profile-unavailable-message {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.profile-unavailable-message {
+  margin: 8px 0 0;
+}
