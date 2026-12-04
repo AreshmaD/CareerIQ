@@ -5,7 +5,7 @@ from app.services.job_description_preprocessing import (
 )
 
 
-JOB_DESCRIPTION_PROMPT_VERSION = "1.2"
+JOB_DESCRIPTION_PROMPT_VERSION = "1.3"
 
 
 JOB_DESCRIPTION_SYSTEM_PROMPT = """
@@ -44,6 +44,16 @@ information is absent.
 Do not invent information.
 
 Return the populated JSON object.
+
+NULL VALUE REPRESENTATION:
+
+- If an optional metadata field is absent from the source,
+  return the JSON literal null for the entire field.
+- Never use the string "null" as a metadata value or evidence.
+- Never return {"value": "null", "evidence": "null"}.
+- Do not invent a value or evidence for missing metadata.
+- Populate location, employment_type, and work_arrangement
+  only when explicitly supported by the source.
 """.strip()
 
 
