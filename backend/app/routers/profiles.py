@@ -32,6 +32,9 @@ from app.services.matching_readiness import (
     get_matching_readiness,
 )
 
+from app.routers.profile_reviews import (
+    router as profile_reviews_router,
+)
 
 router = APIRouter(
     prefix="/profiles",
@@ -181,3 +184,5 @@ def read_matching_readiness(
     return MatchingReadinessResponse.model_validate(
         readiness
     )
+
+router.include_router(profile_reviews_router)
