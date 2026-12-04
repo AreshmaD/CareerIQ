@@ -4,6 +4,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
+from pydantic import ValidationError
+
 from app.ai.ollama_client import OllamaClient
 
 from app.ai.resume_parser import parse_resume
@@ -18,7 +20,7 @@ from app.ai.resume_grounding import (
 )
 
 
-VERIFICATION_VERSION = "1.3"
+VERIFICATION_VERSION = "1.4"
 
 
 @dataclass(frozen=True)
@@ -253,6 +255,89 @@ def verify_grouped_record(
 
     return issues
 
+
+def retain_supported_work_experience(
+    record,
+    source_text: str,
+    path: str,
+    failures: list[VerificationIssue],
+):
+    """
+    Retain a work experience record only when
+    its verification failures are limited to
+    unsupported highlights.
+
+    Original verification issues remain active.
+    """
+
+    if not failures:
+        return None
+
+    data = record.model_dump()
+
+    highlights = data.get("highlights")
+
+    if not isinstance(highlights, list):
+        return None
+
+    highlight_paths = {
+        f"{path}.highlights[{index}]": index
+        for index in range(len(highlights))
+    }
+
+    excluded_indices = set()
+
+    for failure in failures:
+
+        if failure.code != "claim_not_supported":
+            return None
+
+        if failure.path not in highlight_paths:
+            return None
+
+        excluded_indices.add(
+            highlight_paths[failure.path]
+        )
+
+    data["highlights"] = [
+        highlight
+        for index, highlight in enumerate(highlights)
+        if index not in excluded_indices
+    ]
+
+    # Do not preserve an empty employment record.
+
+    if not any(
+        isinstance(value, str) and value.strip()
+        for field, value in data.items()
+        if field not in {"evidence", "highlights"}
+    ):
+        return None
+
+    # Validate the cleaned record against the schema.
+
+    try:
+
+        cleaned = type(record).model_validate(data)
+
+    except ValidationError:
+
+        return None
+
+    # Recheck every remaining field and evidence quote.
+
+    remaining_failures = verify_grouped_record(
+        cleaned,
+        source_text,
+        path,
+    )
+
+    if remaining_failures:
+        return None
+
+    return cleaned
+
+
 SUSPICIOUS_PATTERNS = (
     r"\bignore\s+(?:all\s+)?"
     r"(?:previous|prior|system|above)"
@@ -474,7 +559,22 @@ def verify_resume_profile(
 
                 issues.extend(failures)
 
-                continue
+                if field != "work_experience":
+                    continue
+
+                cleaned_record = (
+                    retain_supported_work_experience(
+                        record,
+                        source_text,
+                        path,
+                        failures,
+                    )
+                )
+
+                if cleaned_record is None:
+                    continue
+
+                record = cleaned_record
 
             accepted.append(
                 record.model_dump()
