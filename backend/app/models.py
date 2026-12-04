@@ -95,6 +95,106 @@ class Job(Base):
         uselist=False
     )
 
+
+class JobDescriptionProfileRecord(Base):
+    __tablename__ = "job_description_profiles"
+
+    __table_args__ = (
+        CheckConstraint(
+            "length(source_hash) = 64",
+            name="ck_job_profile_source_hash",
+        ),
+        CheckConstraint(
+            "length(cache_key) = 64",
+            name="ck_job_profile_cache_key",
+        ),
+        CheckConstraint(
+            "verification_status IN "
+            "('ok', 'review_required')",
+            name="ck_job_profile_verification_status",
+        ),
+        CheckConstraint(
+            "passes_verification_gate = 0 "
+            "OR verification_status = 'ok'",
+            name="ck_job_profile_verification_gate",
+        ),
+        CheckConstraint(
+            "eligible_for_matching = 0 "
+            "OR passes_verification_gate = 1",
+            name="ck_job_profile_matching_eligibility",
+        ),
+    )
+
+    id = Column(
+        Integer,
+        primary_key=True,
+    )
+
+    job_id = Column(
+        Integer,
+        ForeignKey(
+            "jobs.id",
+            ondelete="CASCADE",
+        ),
+        unique=True,
+        nullable=False,
+    )
+
+    source_hash = Column(
+        String(64),
+        nullable=False,
+    )
+
+    cache_key = Column(
+        String(64),
+        nullable=False,
+    )
+
+    model_name = Column(
+        String(100),
+        nullable=False,
+    )
+
+    pipeline_versions = Column(
+        JSON,
+        nullable=False,
+    )
+
+    profile_json = Column(
+        JSON,
+        nullable=False,
+    )
+
+    verification_json = Column(
+        JSON,
+        nullable=False,
+    )
+
+    verification_status = Column(
+        String(30),
+        nullable=False,
+    )
+
+    passes_verification_gate = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    eligible_for_matching = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    parsed_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
+    job = relationship("Job")
+
 class Application(Base):
     __tablename__ = "applications"
 
@@ -409,4 +509,114 @@ class ResumeExtraction(Base):
         DateTime(timezone=True),
         nullable=False,
         default=utc_now,
+    )
+
+class ResumeProfileRecord(Base):
+    __tablename__ = "resume_profiles"
+
+    __table_args__ = (
+        CheckConstraint(
+            "length(cache_key) = 64",
+            name="ck_profile_cache_key",
+        ),
+        CheckConstraint(
+            "verification_status IN "
+            "('ok', 'review_required')",
+            name="ck_profile_verification_status",
+        ),
+        CheckConstraint(
+            "eligible_for_matching = 0 "
+            "OR verification_status = 'ok'",
+            name="ck_profile_matching_eligibility",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+
+    extraction_id = Column(
+        Integer,
+        ForeignKey(
+            "resume_extractions.id",
+            ondelete="CASCADE",
+        ),
+        unique=True,
+        nullable=False,
+    )
+
+    cache_key = Column(
+        String(64),
+        nullable=False,
+    )
+
+    model_name = Column(
+        String(100),
+        nullable=False,
+    )
+
+    schema_version = Column(
+        String(20),
+        nullable=False,
+    )
+
+    prompt_version = Column(
+        String(20),
+        nullable=False,
+    )
+
+    verification_version = Column(
+        String(20),
+        nullable=False,
+    )
+
+    profile_json = Column(
+        JSON,
+        nullable=False,
+    )
+
+    verification_json = Column(
+        JSON,
+        nullable=False,
+    )
+
+    verification_status = Column(
+        String(30),
+        nullable=False,
+    )
+
+    eligible_for_matching = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    parsed_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
+class ActiveResumeSelection(Base):
+
+    __tablename__ = "active_resume_selection"
+
+    __table_args__ = (
+        CheckConstraint(
+            "id = 1",
+            name="ck_active_resume_singleton",
+        ),
+    )
+
+    id = Column(
+        Integer,
+        primary_key=True,
+        default=1,
+    )
+
+    resume_id = Column(
+        Integer,
+        ForeignKey(
+            "resume_documents.id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
     )
