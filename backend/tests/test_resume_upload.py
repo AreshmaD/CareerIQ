@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.main import app
 from app.database import get_db
-from app.models import ResumeDocument
+from app.models import ResumeDocument, ResumeProfileRecord
 
 from app.services.resume_files import MAX_FILE_SIZE
 from app.services import resume_storage
@@ -25,7 +25,15 @@ from sqlalchemy import event
 
 from app.models import ResumeExtraction
 
-from app.services import resume_extraction
+from app.ai import resume_verifier
+
+from app.ai.ollama_client import OllamaError
+
+from app.ai.resume_schemas import (
+    ResumeProfile as AIResumeProfile,
+)
+
+from app.services import resume_extraction, resume_profile
 
 from app.services.document_extraction import (
     DocumentExtractionError,
@@ -50,9 +58,10 @@ def resume_client(tmp_path):
         connection.execute(
             "PRAGMA foreign_keys=ON"
         )
-
+        
     ResumeDocument.__table__.create(engine)
     ResumeExtraction.__table__.create(engine)
+    ResumeProfileRecord.__table__.create(engine)
 
     def override_get_db():
         with Session(engine) as session:
@@ -1224,3 +1233,513 @@ def test_corrupted_file_extraction_api(
         )
 
         assert count == 0
+
+@pytest.fixture
+def profile_client(
+    resume_client,
+    monkeypatch,
+):
+    client, engine, _ = resume_client
+
+    monkeypatch.setenv(
+        "CAREERIQ_OLLAMA_MODEL",
+        "gpt-oss:20b",
+    )
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    extracted = client.post(
+        f"/api/v1/resumes/{resume_id}/extract"
+    )
+
+    assert extracted.status_code == 200
+
+    calls = []
+
+    def fake_parse(text, client=None):
+        calls.append(True)
+
+        profile = AIResumeProfile.model_validate({
+            "contact": {
+                "full_name": {
+                    "value": "Jordan Example",
+                    "evidence": "Jordan Example",
+                },
+                "email": None,
+                "phone": None,
+                "location": None,
+                "linkedin": None,
+                "github": None,
+                "portfolio": None,
+            },
+            "headline": {
+                "value": "Associate Data Analyst",
+                "evidence": "Associate Data Analyst",
+            },
+            "summary": None,
+            "skills": [
+                {
+                    "value": "Python",
+                    "evidence": "Python SQL",
+                },
+                {
+                    "value": "SQL",
+                    "evidence": "Python SQL",
+                },
+            ],
+            "work_experience": [],
+            "education": [],
+            "projects": [],
+            "certifications": [],
+            "languages": [],
+        })
+
+        return resume_verifier.verify_resume_profile(
+            profile,
+            text,
+        )
+
+    monkeypatch.setattr(
+        resume_profile,
+        "parse_and_verify_resume",
+        fake_parse,
+    )
+
+    return client, engine, resume_id, calls
+
+def test_profile_persistence_and_cache(
+    profile_client,
+):
+    client, engine, resume_id, calls = profile_client
+
+    endpoint = f"/api/v1/resumes/{resume_id}/parse"
+
+    first = client.post(endpoint)
+
+    assert first.status_code == 200
+
+    data = first.json()
+
+    assert data["model_name"] == "gpt-oss:20b"
+
+    assert data["verification_status"] == "ok"
+
+    assert data["eligible_for_matching"] is True
+
+    assert data["verification_json"]["retention_rate"] == 1.0
+
+    assert "cache_key" not in data
+
+    assert first.headers["cache-control"] == "no-store"
+
+    skills = data["profile_json"]["skills"]
+
+    assert [item["value"] for item in skills] == [
+        "Python",
+        "SQL",
+    ]
+
+    retrieved = client.get(
+        f"/api/v1/resumes/{resume_id}/profile"
+    )
+
+    assert retrieved.status_code == 200
+
+    assert retrieved.json() == data
+
+    assert retrieved.headers["cache-control"] == "no-store"
+
+    cached = client.post(endpoint)
+
+    assert cached.status_code == 200
+
+    assert cached.json() == data
+
+    assert len(calls) == 1
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeProfileRecord
+            )
+        )
+
+        assert count == 1
+
+def test_force_resume_parsing(profile_client):
+    client, engine, resume_id, calls = profile_client
+
+    endpoint = f"/api/v1/resumes/{resume_id}/parse"
+
+    first = client.post(endpoint)
+
+    second = client.post(
+        endpoint,
+        params={"force": True},
+    )
+
+    assert first.status_code == 200
+
+    assert second.status_code == 200
+
+    assert len(calls) == 2
+
+    assert first.json()["id"] == second.json()["id"]
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeProfileRecord
+            )
+        )
+
+        assert count == 1
+
+@pytest.mark.parametrize(
+    "method, suffix",
+    [
+        ("POST", "parse"),
+        ("GET", "profile"),
+    ],
+)
+def test_profile_missing_resume(
+    profile_client,
+    method,
+    suffix,
+):
+    client, _, _, calls = profile_client
+
+    response = client.request(
+        method,
+        f"/api/v1/resumes/999999/{suffix}",
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"]["code"] == (
+        "resume_not_found"
+    )
+
+    assert calls == []
+
+
+def test_profile_requires_extraction(
+    resume_client,
+    monkeypatch,
+):
+    client, _, _ = resume_client
+
+    monkeypatch.setenv(
+        "CAREERIQ_OLLAMA_MODEL",
+        "gpt-oss:20b",
+    )
+
+    resume_id = upload_extractable_resume(
+        client
+    )
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/parse"
+    )
+
+    assert response.status_code == 409
+
+    assert response.json()["detail"]["code"] == (
+        "extraction_required"
+    )
+
+
+def test_profile_not_found(profile_client):
+    client, _, resume_id, calls = profile_client
+
+    response = client.get(
+        f"/api/v1/resumes/{resume_id}/profile"
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"]["code"] == (
+        "profile_not_found"
+    )
+
+    assert calls == []
+
+def change_extraction_text(engine, resume_id):
+    with Session(engine) as db:
+        extraction = db.scalar(
+            select(ResumeExtraction).where(
+                ResumeExtraction.resume_id == resume_id
+            )
+        )
+
+        extraction.normalized_text += (
+            "\nAdditional project information."
+        )
+
+        extraction.character_count = len(
+            extraction.normalized_text
+        )
+
+        extraction.word_count = len(
+            extraction.normalized_text.split()
+        )
+
+        db.commit()
+
+def test_changed_source_invalidates_profile(
+    profile_client,
+):
+    client, engine, resume_id, calls = profile_client
+
+    endpoint = f"/api/v1/resumes/{resume_id}"
+
+    first = client.post(f"{endpoint}/parse")
+
+    assert first.status_code == 200
+
+    change_extraction_text(
+        engine,
+        resume_id,
+    )
+
+    stale = client.get(f"{endpoint}/profile")
+
+    assert stale.status_code == 409
+
+    assert stale.json()["detail"]["code"] == (
+        "stale_profile"
+    )
+
+    assert len(calls) == 1
+
+    refreshed = client.post(
+        f"{endpoint}/parse"
+    )
+
+    assert refreshed.status_code == 200
+
+    assert len(calls) == 2
+
+    assert refreshed.json()["id"] == first.json()["id"]
+
+
+def test_prompt_version_invalidates_profile(
+    profile_client,
+    monkeypatch,
+):
+    client, _, resume_id, calls = profile_client
+
+    endpoint = f"/api/v1/resumes/{resume_id}"
+
+    first = client.post(f"{endpoint}/parse")
+
+    assert first.status_code == 200
+
+    monkeypatch.setattr(
+        resume_profile,
+        "RESUME_PROMPT_VERSION",
+        "2.0",
+    )
+
+    stale = client.get(f"{endpoint}/profile")
+
+    assert stale.status_code == 409
+
+    refreshed = client.post(
+        f"{endpoint}/parse"
+    )
+
+    assert refreshed.status_code == 200
+
+    assert refreshed.json()["prompt_version"] == "2.0"
+
+    assert len(calls) == 2
+
+def test_failed_profile_refresh_preserves_data(
+    profile_client,
+    monkeypatch,
+):
+    client, _, resume_id, _ = profile_client
+
+    endpoint = f"/api/v1/resumes/{resume_id}"
+
+    first = client.post(f"{endpoint}/parse")
+
+    assert first.status_code == 200
+
+    def failing_parse(*args, **kwargs):
+        raise OllamaError(
+            "ollama_timeout",
+            "Local model inference timed out.",
+        )
+
+    monkeypatch.setattr(
+        resume_profile,
+        "parse_and_verify_resume",
+        failing_parse,
+    )
+
+    failed = client.post(
+        f"{endpoint}/parse",
+        params={"force": True},
+    )
+
+    assert failed.status_code == 504
+
+    retrieved = client.get(f"{endpoint}/profile")
+
+    assert retrieved.status_code == 200
+
+    assert retrieved.json() == first.json()
+
+def test_resume_deletion_removes_profile(
+    profile_client,
+):
+    client, engine, resume_id, _ = profile_client
+
+    endpoint = f"/api/v1/resumes/{resume_id}"
+
+    parsed = client.post(f"{endpoint}/parse")
+
+    assert parsed.status_code == 200
+
+    deleted = client.delete(endpoint)
+
+    assert deleted.status_code == 204
+
+    with Session(engine) as db:
+
+        for model in (
+            ResumeDocument,
+            ResumeExtraction,
+            ResumeProfileRecord,
+        ):
+            count = db.scalar(
+                select(func.count()).select_from(
+                    model
+                )
+            )
+
+            assert count == 0
+
+    response = client.get(f"{endpoint}/profile")
+
+    assert response.status_code == 404
+
+def test_low_quality_extraction_blocks_matching(
+    profile_client,
+):
+    client, engine, resume_id, _ = profile_client
+
+    with Session(engine) as db:
+        extraction = db.scalar(
+            select(ResumeExtraction).where(
+                ResumeExtraction.resume_id == resume_id
+            )
+        )
+
+        extraction.quality_status = "review_required"
+
+        extraction.quality_warnings = [
+            "pages_without_text"
+        ]
+
+        db.commit()
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/parse"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["verification_status"] == (
+        "review_required"
+    )
+
+    assert data["eligible_for_matching"] is False
+
+    assert any(
+        issue["code"] == "extraction_review_required"
+        for issue in data["verification_json"]["issues"]
+    )
+
+def test_source_changes_during_parsing(
+    profile_client,
+    monkeypatch,
+):
+    client, engine, resume_id, _ = profile_client
+
+    original_parse = (
+        resume_profile.parse_and_verify_resume
+    )
+
+    def concurrent_change(text, client=None):
+        result = original_parse(
+            text,
+            client=client,
+        )
+
+        change_extraction_text(
+            engine,
+            resume_id,
+        )
+
+        return result
+
+    monkeypatch.setattr(
+        resume_profile,
+        "parse_and_verify_resume",
+        concurrent_change,
+    )
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/parse"
+    )
+
+    assert response.status_code == 409
+
+    assert response.json()["detail"]["code"] == (
+        "source_changed"
+    )
+
+    with Session(engine) as db:
+        count = db.scalar(
+            select(func.count()).select_from(
+                ResumeProfileRecord
+            )
+        )
+
+        assert count == 0
+
+def test_outdated_extraction_requires_refresh(
+    profile_client,
+):
+    client, engine, resume_id, calls = profile_client
+
+    with Session(engine) as db:
+        extraction = db.scalar(
+            select(ResumeExtraction).where(
+                ResumeExtraction.resume_id == resume_id
+            )
+        )
+
+        extraction.pipeline_version = "outdated"
+
+        db.commit()
+
+    response = client.post(
+        f"/api/v1/resumes/{resume_id}/parse"
+    )
+
+    assert response.status_code == 409
+
+    assert response.json()["detail"]["code"] == (
+        "stale_extraction"
+    )
+
+    assert calls == []
+

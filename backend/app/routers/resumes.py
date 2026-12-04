@@ -44,7 +44,17 @@ from app.services.resume_storage import (
     delete_resume,
 )
 
-from app.resume_schemas import ResumeExtractionRead
+from app.resume_schemas import ResumeExtractionRead, ResumeProfileRead
+
+from app.ai.ollama_client import OllamaError
+
+from app.ai.resume_parser import ResumeParsingError
+
+from app.services.resume_profile import (
+    ProfileStateError,
+    parse_and_save_resume,
+    get_current_resume_profile,
+)
 
 from app.services.document_extraction import (
     DocumentExtractionError,
@@ -483,4 +493,144 @@ def retrieve_resume_extraction(
     return ResumeExtractionRead.model_validate(
         result
     )
+
+def profile_state_http_error(
+    exc: ProfileStateError,
+) -> HTTPException:
+
+    status_code = (
+        404
+        if exc.code in (
+            "resume_not_found",
+            "profile_not_found",
+        )
+        else 409
+    )
+
+    return extraction_http_error(
+        status_code,
+        exc.code,
+        str(exc),
+    )
+
+
+def ollama_http_error(
+    exc: OllamaError,
+) -> HTTPException:
+
+    if exc.code == "ollama_timeout":
+        status_code = 504
+
+    elif exc.code in (
+        "ollama_unavailable",
+        "model_not_found",
+    ):
+        status_code = 503
+
+    else:
+        status_code = 502
+
+    return extraction_http_error(
+        status_code,
+        exc.code,
+        str(exc),
+    )
+
+@router.post(
+    "/{resume_id}/parse",
+    response_model=ResumeProfileRead,
+)
+def parse_resume_profile(
+    response: Response,
+    resume_id: int = ApiPath(
+        ...,
+        ge=1,
+        le=2**63 - 1,
+    ),
+    force: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    try:
+        record = parse_and_save_resume(
+            db=db,
+            resume_id=resume_id,
+            force=force,
+        )
+
+        result = ResumeProfileRead.model_validate(
+            record
+        )
+
+    except ProfileStateError as exc:
+        raise profile_state_http_error(exc) from exc
+
+    except ResumeParsingError as exc:
+        raise extraction_http_error(
+            422,
+            exc.code,
+            str(exc),
+        ) from exc
+
+    except OllamaError as exc:
+        raise ollama_http_error(exc) from exc
+
+    except (SQLAlchemyError, ValueError) as exc:
+
+        logger.error(
+            "Resume profile persistence failed: %s",
+            type(exc).__name__,
+        )
+
+        raise extraction_http_error(
+            500,
+            "profile_processing_failed",
+            "Unable to process the resume profile.",
+        ) from exc
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return result
+
+@router.get(
+    "/{resume_id}/profile",
+    response_model=ResumeProfileRead,
+)
+def retrieve_resume_profile(
+    response: Response,
+    resume_id: int = ApiPath(
+        ...,
+        ge=1,
+        le=2**63 - 1,
+    ),
+    db: Session = Depends(get_db),
+):
+    try:
+        record = get_current_resume_profile(
+            db,
+            resume_id,
+        )
+
+        result = ResumeProfileRead.model_validate(
+            record
+        )
+
+    except ProfileStateError as exc:
+        raise profile_state_http_error(exc) from exc
+
+    except (SQLAlchemyError, ValueError) as exc:
+
+        logger.error(
+            "Resume profile retrieval failed: %s",
+            type(exc).__name__,
+        )
+
+        raise extraction_http_error(
+            500,
+            "profile_retrieval_failed",
+            "Unable to retrieve the resume profile.",
+        ) from exc
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return result
 
