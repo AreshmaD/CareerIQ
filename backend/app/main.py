@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import APP_NAME, APP_VERSION, APP_ENV
 from app.routers import jobs, applications, companies, follow_ups, analytics, resumes
-
+from app.routers.profiles import router as profiles_router
 
 app = FastAPI(
     title=f"{APP_NAME} API",
@@ -54,6 +54,11 @@ app.include_router(
 
 app.include_router(
     resumes.router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    profiles_router,
     prefix="/api/v1",
 )
 
