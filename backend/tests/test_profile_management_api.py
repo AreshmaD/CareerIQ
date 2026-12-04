@@ -355,3 +355,74 @@ def test_non_verified_readiness(
         body["automatic_matching_allowed"]
         is False
     )
+
+def test_matching_readiness_endpoint(
+    api,
+    monkeypatch,
+):
+
+    from app.services.matching_readiness import (
+        MatchingReadiness,
+    )
+
+    client, db = api
+
+    resume = ProfileReadiness(
+        profile_type="resume",
+        source_id=2,
+        profile_id=10,
+        status="verified",
+    )
+
+    job = ProfileReadiness(
+        profile_type="job",
+        source_id=5,
+        profile_id=20,
+        status="verified",
+    )
+
+    result = MatchingReadiness(
+        job_id=5,
+        active_resume_id=2,
+        resume_readiness=resume,
+        job_readiness=job,
+        blockers=(),
+    )
+
+    loader = Mock(return_value=result)
+
+    monkeypatch.setattr(
+        profiles,
+        "get_matching_readiness",
+        loader,
+    )
+
+    response = client.get(
+        f"{BASE_URL}/jobs/5/matching-readiness"
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["job_id"] == 5
+
+    assert body["active_resume_id"] == 2
+
+    assert body["profiles_ready"] is True
+
+    assert body["blockers"] == []
+
+    assert body["automatic_matching_allowed"] is False
+
+    assert (
+        body["resume_readiness"]["status"]
+        == "verified"
+    )
+
+    assert (
+        body["job_readiness"]["status"]
+        == "verified"
+    )
+
+    loader.assert_called_once_with(db, 5)

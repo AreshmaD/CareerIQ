@@ -13,6 +13,7 @@ from app.profile_management_schemas import (
     ActiveResumeUpdate,
     ActiveResumeResponse,
     ProfileReadinessResponse,
+    MatchingReadinessResponse,
 )
 
 from app.services.active_resume import (
@@ -25,6 +26,10 @@ from app.services.active_resume import (
 from app.services.profile_readiness import (
     get_resume_readiness,
     get_job_readiness,
+)
+
+from app.services.matching_readiness import (
+    get_matching_readiness,
 )
 
 
@@ -156,5 +161,23 @@ def read_job_readiness(
     )
 
     return ProfileReadinessResponse.model_validate(
+        readiness
+    )
+
+@router.get(
+    "/jobs/{job_id}/matching-readiness",
+    response_model=MatchingReadinessResponse,
+)
+def read_matching_readiness(
+    job_id: int = Path(gt=0),
+    db: Session = Depends(get_db),
+):
+
+    readiness = get_matching_readiness(
+        db,
+        job_id,
+    )
+
+    return MatchingReadinessResponse.model_validate(
         readiness
     )

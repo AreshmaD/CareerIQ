@@ -42,3 +42,23 @@ class ProfileReadinessResponse(BaseModel):
     requires_review: bool
 
     automatic_matching_allowed: bool
+
+class MatchingReadinessResponse(BaseModel):
+
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
+    job_id: int
+
+    active_resume_id: int | None
+
+    resume_readiness: ProfileReadinessResponse | None
+
+    job_readiness: ProfileReadinessResponse
+
+    blockers: list[str]
+
+    profiles_ready: bool
+
+    automatic_matching_allowed: bool
