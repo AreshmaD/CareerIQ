@@ -562,3 +562,77 @@ def test_closed_application_follow_up_skipped(db):
 
     assert result["status"] == "not_required"
     assert result["follow_up_created"] is False
+
+
+from app.services.email_follow_up import (
+    recommend_follow_up,
+    EmailFollowUpError,
+)
+
+
+def test_approved_follow_up_recommendation(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    result = recommend_follow_up(
+        db,
+        proposal["id"],
+    )
+
+    assert result["status"] == (
+        "recommendation_available"
+    )
+
+    assert result["application_id"] == 201
+    assert result["priority"] == "high"
+    assert result["follow_up_created"] is False
+
+
+def test_pending_follow_up_blocked(db):
+
+    proposal = make_proposal(db)
+
+    with pytest.raises(EmailFollowUpError):
+
+        recommend_follow_up(
+            db,
+            proposal["id"],
+        )
+
+
+def test_rejected_follow_up_blocked(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "rejected")
+
+    with pytest.raises(EmailFollowUpError):
+
+        recommend_follow_up(
+            db,
+            proposal["id"],
+        )
+
+
+def test_closed_application_follow_up_skipped(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    db.execute(text(
+        "UPDATE applications "
+        "SET status = 'CLOSED' WHERE id = 201"
+    ))
+
+    db.commit()
+
+    result = recommend_follow_up(
+        db,
+        proposal["id"],
+    )
+
+    assert result["status"] == "not_required"
+    assert result["follow_up_created"] is False
