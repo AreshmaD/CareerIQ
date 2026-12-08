@@ -116,7 +116,7 @@ def db():
 
         connection.execute(text(
             "INSERT INTO applications VALUES "
-            "(201, 1, 'applied')"
+            "(201, 1, 'APPLIED')"
         ))
 
     ImportedEmail.__table__.create(engine)
@@ -203,7 +203,7 @@ def test_approve_without_updating_application(db):
         "SELECT status FROM applications WHERE id = 201"
     ))
 
-    assert status == "applied"
+    assert status == "APPLIED"
 
 
 def test_reject_proposal(db):
@@ -259,7 +259,7 @@ def test_multiple_matches_block_proposal(db):
 
     db.execute(text(
         "INSERT INTO applications VALUES "
-        "(202, 1, 'applied')"
+        "(202, 1, 'APPLIED')"
     ))
 
     db.commit()
@@ -335,3 +335,230 @@ def test_filter_proposals_by_status(db):
 
     assert list_proposals(db, "pending") == []
     assert len(list_proposals(db, "approved")) == 1
+
+
+from app.services.email_action import (
+    preview_email_action,
+    EmailActionError,
+)
+
+
+def test_approved_action_preview(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    preview = preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    assert preview["application_id"] == 201
+    assert preview["current_status"] == "applied"
+    assert preview["target_status"] == "interview"
+
+    assert preview["confirmation_required"] is True
+    assert preview["execution_enabled"] is False
+    assert preview["application_updated"] is False
+
+    assert len(preview["execution_key"]) == 64
+
+
+def test_pending_action_blocked(db):
+
+    proposal = make_proposal(db)
+
+    with pytest.raises(
+        EmailActionError,
+        match="Only approved",
+    ):
+
+        preview_email_action(
+            db,
+            proposal["id"],
+        )
+
+
+def test_rejected_action_blocked(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "rejected")
+
+    with pytest.raises(EmailActionError):
+
+        preview_email_action(
+            db,
+            proposal["id"],
+        )
+
+
+def test_preview_does_not_update_status(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    status = db.scalar(text(
+        "SELECT status FROM applications WHERE id = 201"
+    ))
+
+    assert status == "APPLIED"
+
+
+def test_repeated_preview_same_key(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    first = preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    second = preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    assert (
+        first["execution_key"]
+        == second["execution_key"]
+    )
+
+
+def test_changed_status_changes_execution_key(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    first = preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    db.execute(text(
+        "UPDATE applications "
+        "SET status = 'SCREENING' WHERE id = 201"
+    ))
+
+    db.commit()
+
+    second = preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    assert second["current_status"] == "screening"
+
+    assert (
+        first["execution_key"]
+        != second["execution_key"]
+    )
+
+
+def test_same_status_requires_no_change(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    db.execute(text(
+        "UPDATE applications "
+        "SET status = 'INTERVIEW' WHERE id = 201"
+    ))
+
+    db.commit()
+
+    preview = preview_email_action(
+        db,
+        proposal["id"],
+    )
+
+    assert preview["no_change_required"] is True
+
+    assert preview["confirmation_required"] is False
+
+    assert preview["application_updated"] is False
+
+
+from app.services.email_follow_up import (
+    recommend_follow_up,
+    EmailFollowUpError,
+)
+
+
+def test_approved_follow_up_recommendation(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    result = recommend_follow_up(
+        db,
+        proposal["id"],
+    )
+
+    assert result["status"] == (
+        "recommendation_available"
+    )
+
+    assert result["application_id"] == 201
+    assert result["priority"] == "high"
+    assert result["follow_up_created"] is False
+
+
+def test_pending_follow_up_blocked(db):
+
+    proposal = make_proposal(db)
+
+    with pytest.raises(EmailFollowUpError):
+
+        recommend_follow_up(
+            db,
+            proposal["id"],
+        )
+
+
+def test_rejected_follow_up_blocked(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "rejected")
+
+    with pytest.raises(EmailFollowUpError):
+
+        recommend_follow_up(
+            db,
+            proposal["id"],
+        )
+
+
+def test_closed_application_follow_up_skipped(db):
+
+    proposal = make_proposal(db)
+
+    decide(db, proposal, "approved")
+
+    db.execute(text(
+        "UPDATE applications "
+        "SET status = 'CLOSED' WHERE id = 201"
+    ))
+
+    db.commit()
+
+    result = recommend_follow_up(
+        db,
+        proposal["id"],
+    )
+
+    assert result["status"] == "not_required"
+    assert result["follow_up_created"] is False
