@@ -3,7 +3,8 @@ from sqlalchemy import inspect
 from app.database import Base, engine
 from app.config import DATABASE_PATH, APP_ENV
 from app import models
-
+from app.email_intelligence_models import EmailIntelligence
+from app.email_approval_models import EmailApproval
 
 def init_db():
     Base.metadata.create_all(bind=engine)
